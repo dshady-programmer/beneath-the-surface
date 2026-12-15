@@ -1,0 +1,11 @@
+AI*
+CODEX*
+AGENTS.md
+SOURCES.md
+video/*
+tools/*
+thumbnail/*
+writeup/*
+node_modules
+dist
+.DS_Store
