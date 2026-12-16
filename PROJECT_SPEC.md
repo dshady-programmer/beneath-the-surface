@@ -12,14 +12,14 @@ Working research question (refine wording with Peter): How do geological uncerta
 ## Agreed model and scope
 - Independent mining blocks, each with fixed hidden true mean grade, known observation variance, initial geological prior and finite ore reserve.
 - One observation per extraction, equal fixed tonnes and equal assumed costs per operation; a finite total operation budget. Stop when budget is exhausted or no block has enough ore for a full operation.
-- Conditional iid normal grade observations; synthetic rather than empirical data. Gaussian observations can be negative, particularly at low grades/high noise; explicitly disclose this limitation. Do not silently clip draws and then claim exact Gaussian conjugacy. Decide with Peter whether to restrict scenarios or treat signed values as a stylised model.
-- Reward = tonnes × observed grade, interpreted as simulated contained mineral (e.g. grams of gold when grade is g/t). Not recovered mineral, revenue or profit.
-- Four strategies: uniform random among feasible blocks, greedy posterior mean, standard Thompson sampling, hierarchical (finite mixture) Thompson sampling. Update only the chosen block. Random need not learn for selection; if tracking its beliefs for comparison, use the same standard inference without influencing choices and label that convention.
+- Simulated observations are conditionally independent Normal draws. Allow signed, fractional and zero true means, prior centres and observations. Preserve negative observations, samples and posterior means without clipping or resampling.
+- Reward = whole tonnes × observed grade. Physical grades give simulated contained grams at g/t. Signed rewards use grade-times-tonnage units. Explain that negative values are mathematical abstractions. Recovery, revenue and profit are outside scope. The oracle completes the feasible budget even when remaining expected rewards are negative.
+- Four strategies: uniform random among feasible blocks, greedy posterior mean, standard Thompson sampling, hierarchical (finite mixture) Thompson sampling. Update only the chosen block. Random selects from feasible IDs alone and updates its own Normal belief for diagnostics. Each maximum-based strategy resolves exact ties uniformly with its own seeded generator.
 - An oracle knows hidden true means and capacities; algorithms must not access truth. See MATHEMATICS.md.
 - No stochastic tonnage, equipment/haulage dynamics, overburden costs, processing/recovery, grade spatial correlation or MCMC in current scope. Future work: common stochastic equipment productivity, operational regimes, alternative prior centres, shared hyperparameters across blocks, Bayesian networks and Markov chains (separate projects where appropriate).
 
 ## Configuration and user decisions
-Operational: number of blocks (suggest initially 2–3, bounded for UI/performance), budget (e.g. 100 operations), tonnes per operation (e.g. 100), reserves per block. Geological: true mean, prior mean, standard prior variance, observation variance per block. Hierarchical: component variances and categorical weights; shared initial centre by default to isolate prior precision. Engine supports arbitrary finite K; UI starts with two hypotheses. Independent centres are an optional advanced extension only if Peter approves and time permits.
+Operational: number of blocks (suggest initially 2–3, bounded for UI/performance), budget (e.g. 100 operations), tonnes per operation (e.g. 100), reserves per block. Geological: true mean, prior mean, standard prior variance, observation variance per block. Hierarchical: component variances and categorical weights; shared initial centre by default to isolate prior precision. The mathematics supports finite K. The current implementation allows 1–10 hypotheses per block, with two planned initially in the UI. Independent centres are an optional advanced extension only if Peter approves and time permits.
 
 Validate finite values, strictly positive variances and tonnage, nonnegative reserves, positive integer budget, valid normalized weights with at least one positive entry. Warn if total feasible operations is below budget or if negative Gaussian grades are likely. Zero-weight hypotheses stay zero. Give meaningful inline errors; do not silently alter user inputs.
 
@@ -31,12 +31,30 @@ Illustrative scenarios (not observed field data):
 - High observation variability, short budget, finite reserves, custom settings. Exact preset values beyond the worked examples need Peter's review.
 - Oracle worked example: A truth 4, 40 operations; B truth 5, 80 operations; C truth 2, 50 operations; q=100, budget=100. Optimal allocation B80 A20, 48,000 g expected contained mineral.
 
+## Approved architecture and validation
+
+Peter's MILESTONE_1_REVIEW.md governs these decisions. A simulation is one replication. Each simulation contains four campaigns, one per strategy. An operation is a single extraction within a campaign. Replication count and seed belong to experiment settings. Keep identity generation independent of sampling, with stable, unique block and hypothesis IDs assigned once at creation. Preserve hypothesis IDs through inference.
+
+Prepare a fresh public configuration and separate hidden truth. A strategy will receive a further explicit projection of feasible IDs and, where appropriate, current beliefs. Never pass streams, evaluation or truth to strategies. The original prior remains fixed in configuration. At count zero the current belief is the prior. After each extraction retain the selected block's new posterior, including after depletion. Future updates use old component parameters for both predictive densities and posterior calculations. Maintain normalized natural-log weights.
+
+Each transition will compute the next operation number once and link the decision and evaluation histories by operation ID, campaign ID and number. The observed mean grade describes the extracted material for that single operation. Keep immutable before/after snapshots for interactive inspection. Aggregate repeated runs using the outcomes needed for paired comparisons and planned plots.
+
+Use positive whole tonnes per operation and nonnegative whole reserves. Cache c_i = floor(Q_i/q) once. At extraction count n_i, remaining tonnes are Q_i − n_i q and remaining operations are c_i − n_i. Require at least one extractable block. Warn about individual unavailable blocks, insufficient total capacity or one active hypothesis. The provisional 1% negative-grade warning awaits the Gaussian probability utilities. Accept weight totals within 1e-10 of one and normalize only the prepared copy. Require one finite truth per block with no unmatched entries.
+
+Provisional maxima in app/simulation/constants.ts are 20 blocks, 10 hypotheses per block, 1,000,000 tonnes per block, 100,000 tonnes per operation, 1,000 operations per campaign and 1,000 replications. With S simulations, budget T and total capacity C, enforce three independent limits.
+
+- C ≤ 100,000 generated observations per simulation.
+- 4 S min(T,C) ≤ 2,000,000 extractions per experiment.
+- S C ≤ 10,000,000 generated observations per experiment (Codex proposal pending Peter's review).
+
+These counts approximate workload. Benchmark with different block and hypothesis counts before revising limits with Peter. Later, generate exactly c_i observations per block once per simulation, regardless of T. Each campaign reads index n_i before incrementing its own count. Run campaigns sequentially and simulations in responsive batches. Release streams after aggregation. Keep browser scheduling, progress and cancellation separate from the mathematical engine.
+
 ## User journey
-Introduce decision problem → select preset or configure constraints and priors → record prediction, confidence (0–100%) and rationale before running → choose single or multiple campaigns → observe results and revisit prediction. Keep truth visible in configuration for learning but never pass it to strategies. Offer optional conceal/reveal in UI if approved; oracle outputs can reveal information, so label them.
+Introduce decision problem → select preset or configure constraints and priors → record prediction, confidence (0–100%) and rationale before running → choose one simulation or repeated simulations → observe results and revisit prediction. Keep truth visible in configuration for learning but never pass it to strategies. Offer optional conceal/reveal in UI if approved; oracle outputs can reveal information, so label them.
 
-Single campaign: reset, step, run/pause, inspect chosen block and sampled values, observation, remaining reserves, posterior means/variances, mixture weights, distributions, cumulative reward and oracle comparison. Distinguish sampled parameter from observed grade. Use accessible charts and textual alternatives.
+For each campaign in a single simulation, reset, step, run/pause, inspect chosen block and sampled values, observation, remaining reserves, posterior means/variances, mixture weights, distributions, cumulative reward and oracle comparison. Distinguish sampled parameter from observed grade. Use accessible charts and textual alternatives.
 
-Multiple campaigns: repeat independent campaigns under same fixed scenario; compare mean reward, mean pseudo-regret, variability (SD and/or quantiles), allocation and estimation error. Show number of replications and seed; explain MC standard error versus variation between runs. Prefer shared per-block observation streams within each replication across algorithms (common random numbers), separate strategy RNG streams; independent replications. Use paired differences for uncertainty when comparing paired runs. No results invented in advance.
+Repeat independent simulations under the same fixed scenario and compare mean reward, mean pseudo-regret, variability (SD and/or quantiles), allocation and estimation error. Show number of replications and seed; explain MC standard error versus variation between runs. Share per-block observations within a replication across algorithms (common random numbers). Use separate reproducible random streams for strategy decisions and independent replications. Use paired differences for uncertainty when comparing paired runs. No results invented in advance.
 
 ## Performance and educational content
 - Realised cumulative reward; capacity-aware cumulative pseudo-regret against oracle; operation allocation and decision sequence; posterior estimation error (e.g. per-block absolute error and equally weighted RMSE); posterior variance or SD with clear label; hierarchical hypothesis weights over time.
@@ -62,4 +80,12 @@ Synthetic parameters are chosen for illustrative stress tests, not calibrated ge
 - Video guide: ~140 spoken words; 0–15s question/interest, 15–40s model/key visual, 40–60s findings and uncertainty. Show app/chart/thumbnail. Record narration and screen separately if useful; no camera necessary.
 
 ## Development priorities
-First correct engine + tests; then useful accessible UI; then polish and evaluation. Keep actual results and decisions as pending until observed/approved. No app code is supplied by these documents. See AGENTS.md for review gates.
+First correct engine + tests; then useful accessible UI; then polish and evaluation. Keep actual results and decisions as pending until observed/approved. Milestone 1 covers contracts, validation, scenario preparation and capacity helpers only. See AGENTS.md for review gates.
+
+## Modelling Assumptions and Open Research Questions
+
+The Gaussian experiment isolates exploration and exploitation using tractable conjugate inference. At zero true mean, half the observations are negative. Censoring or truncation would change the likelihood. See MATHEMATICS.md for the derivation and the zero-variance implication of a nonnegative grade with mean zero.
+
+How could positive-support likelihoods and structural zeros represent ore and barren blocks? How would costs and voluntary stopping change the oracle? What if equipment productivity, extraction tonnage and depletion were uncertain? How should neighbouring observations inform spatially related blocks? What validation would be needed to move from a controlled research platform towards operational mine planning?
+
+Revisit these questions at project end under **Future Research Directions** in README. Obtain Peter's approved writing samples and review the outline and wording with him first.

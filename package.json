@@ -16,7 +16,9 @@
     "sweetalert2": "11.12.4"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-react": "5.1.2",
+    "typescript": "^7.0.2",
     "vite": "5.4.21"
   }
 }

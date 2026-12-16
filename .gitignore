@@ -6,6 +6,7 @@ video/*
 tools/*
 thumbnail/*
 writeup/*
+MILESTONE*
 node_modules
 dist
 .DS_Store

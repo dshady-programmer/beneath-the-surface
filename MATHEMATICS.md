@@ -50,7 +50,32 @@ $$L_j=\phi(x;\mu_{nj},\sigma^2+V_{nj}),\quad w_{n+1,j}=\frac{w_{nj}L_j}{\sum_k w
 
 Then update each component with the single-observation normal-normal formula. Both updates use the OLD state; computing L_j with a posterior already conditioned on x would use the observation twice and misstate how well the previous belief predicted it. Update in parallel or compute all predictive likelihoods before overwriting components.
 
-Implementation: keep normalized log weights where feasible, log φ = −0.5[log(2πV)+(x−μ)²/V], normalize via log-sum-exp, preserve zero weight as −∞. Avoid irreversible numerical underflow of tiny nonzero weights. Validate positive finite variances. Do not add arbitrary probability floors without explicit modelling justification.
+### Stable computation of the new hypothesis weights
+
+For hypothesis $k$, the uncertainty in the mean and the independent noise in one extraction add. Write $s_k^2=V_{nk}+\sigma^2$. The likelihood $L_k$ evaluates the predictive **density** at the observed grade. A CDF would answer a different question, the chance of seeing a grade at or below $x$. The probability of any exact value under a continuous Normal is zero.
+
+Taking natural logarithms of the Normal density gives
+
+$$\log L_k=-\tfrac12\left[\log(2\pi)+\log(s_k^2)+\frac{(x-\mu_{nk})^2}{s_k^2}\right].$$
+
+Compute this expression directly. Evaluating the density first can round it to zero before we take its logarithm. Set $a_k=\log w_{nk}+\log L_k$, so $\exp(a_k)=w_{nk}L_k$. Bayes' rule then gives
+
+$$\log w_{n+1,j}=a_j-\log\left(\sum_k \exp(a_k)\right).$$
+
+The logarithm turns a product into a sum but does not distribute over addition. To avoid exponentiating very negative numbers directly, let $m=\max_k a_k$. Factor out the same scale from every term.
+
+$$\sum_k e^{a_k}=e^m\sum_k e^{a_k-m},\qquad
+\operatorname{LogSumExp}(a)=m+\log\left(\sum_k e^{a_k-m}\right).$$
+
+The factor $e^m$ cancels in the probability ratio. We never compute it. Subtract $m$ first to avoid subtracting two large, nearly equal numbers after normalization.
+
+$$\log w_{n+1,j}=(a_j-m)-\log\left(\sum_k e^{a_k-m}\right).$$
+
+For finite $m$, at least one shifted exponent is zero. Its exponential is one and every other term lies between zero and one. Tiny terms can still round to zero in the sum, but the denominator cannot vanish. Keep the normalized log weights for subsequent inference.
+
+For $a=(-1000,-1002)$, direct exponentiation rounds both terms to zero in double precision. Shifting gives $(0,-2)$ and $\operatorname{LogSumExp}(a)=-1000+\log(1+e^{-2})\approx-999.873072$. The relative evidence remains $1:e^{-2}$. This changes only the calculation, preserving the model.
+
+An initial zero weight has log weight $-\infty$ and remains zero. Reject NaN, positive infinity or an all-negative-infinity vector before shifting. Report the failure instead of resetting weights or adding a probability floor. Preserve each hypothesis ID as its parameters evolve.
 
 ## 5. Mixture moments: derivations
 Tower property E[X]=E[E[X|Y]]. Conditional version E[X|Z]=E[E[X|Y,Z]|Z]; the outer weights must be conditional on Z. In discrete form, fixing Z=z: sum_y sum_x x P(X=x|Y=y,Z=z)P(Y=y|Z=z) = sum_x x P(X=x|Z=z). Continuous version uses densities/integrals.
@@ -68,10 +93,10 @@ Example 0.9 N(4,.01)+0.1 N(4,1): mean 4, variance .109. Not N(4,.109); that is o
 ## 6. Exact posterior sampling and strategies
 Sample H~Categorical(w_1,…,w_K) then θ~N(μ_H,V_H). Two components: Bernoulli(w_1); K components: categorical or one-trial multinomial. Do not average independent component draws or replace mixture with a normal unless explicitly testing an approximation. The density is exactly sum_j w_j φ_j by total probability. Sample via cumulative probabilities and a uniform RNG; normal draws e.g. Box–Muller with guarded nonzero uniform. Inject RNG for tests.
 
-At decision t, feasible blocks F_t have at least q tonnes left. Random chooses uniformly. Greedy chooses largest standard posterior mean. Standard TS independently draws θ_i from each feasible block's normal posterior, chooses largest. Hierarchical TS independently draws θ_i from each feasible block's mixture, chooses largest. Ties resolved consistently (proposed uniform random tie-break, owner to approve). Independence relies on our separate block priors; shared hyperparameters would require joint posterior draws. Only chosen block gets an observation/update. Do not sample from predictive observation distribution to select; sample underlying mean θ. q is equal so maximizing sampled mean maximizes sampled expected immediate reward.
+At decision t, feasible blocks F_t have at least q tonnes left. Random chooses uniformly. Greedy chooses largest standard posterior mean. Standard TS independently draws θ_i from each feasible block's normal posterior, chooses largest. Hierarchical TS independently draws θ_i from each feasible block's mixture, chooses largest. Each maximum-based strategy breaks exact ties uniformly among maximizers using its own seeded stream. Independence relies on our separate block priors; shared hyperparameters would require joint posterior draws. Only chosen block gets an observation/update. Do not sample from predictive observation distribution to select; sample underlying mean θ. q is equal so maximizing sampled mean maximizes sampled expected immediate reward.
 
 ## 7. Environment, oracle and regret
-q>0 constant tonnes per operation; Q_i reserves; c_i=floor(Q_i/q) feasible full operations. n_i counts used. Stop after T_eff=min(T,sum c_i) or no eligible blocks. Reward r_t=q x_t (g when q tonnes and x g/t). Expected reward of block i = q θ_i*. Remaining Q_i−n_i q.
+q>0 constant tonnes per operation; Q_i reserves; c_i=floor(Q_i/q) feasible full operations. n_i counts used. Stop after T_eff=min(T,sum c_i) or no eligible blocks. Reward r_t=q x_t is signed. For physical grades in g/t and q tonnes, the product measures simulated contained grams. Expected reward of block i = q θ_i*. Remaining Q_i−n_i q.
 
 Oracle allocation solves max sum_i q θ_i* a_i subject to integer 0≤a_i≤c_i and sum_i a_i=T_eff. Fixed number of operations assumed; voluntary stopping/profit optimisation excluded. Sort descending true means and fill capacities. Exchange argument: swapping an operation from a lower-grade selected block to a higher-grade block with unused capacity weakly improves objective. Oracle prefix benchmark O(t) uses same rule for t operations. Strategy receives no true grades or oracle internals.
 
@@ -79,8 +104,12 @@ $$R_t=\sum_{s=1}^t q x_s,\quad M_t=\sum_i q n_i(t)\theta_i^*,\quad G_t=O(t)-M_t.
 
 R realised, M sum of true conditional expected rewards for actual choices, G pathwise allocation pseudo-regret ≥0 (up to numerical error). Expected pseudo-regret averages G over campaigns. Prefix regret may decrease as allocations catch up; do not assert monotonicity. Realised reward can exceed expected oracle due to noise; this isn't negative pseudo-regret. Example q=100, capacities A40 B80 C50; true means 4,5,2, budget 100: oracle B80 A20 => 48,000g. A30 B60 C10 => 44,000g and G=4,000g.
 
+Even when all remaining means are negative, the oracle must fill the same number of operations. For a prefix of length t, exchanging one allocation from a lower mean to an available higher mean increases expected reward by q times their difference, regardless of sign. This establishes the same descending order and nonnegative prefix pseudo-regret for signed scenarios.
+
 ## 8. Evaluation
-Per-block estimation error m_i−θ_i* (signed), abs error; overall RMSE sqrt(sum errors² / block count) with equal block weights, include unobserved blocks. Plot posterior SD sqrt(V) or variance with units; distinguish mixture variance from observation variance. Track allocations, decision order, posterior weights and sampled estimates. Random belief diagnostic if provided uses normal update but never affects random selection. For independent campaign outputs Y_r, report mean, sample SD (R>1), MC SE = SD/√R. Paired algorithm differences use same formula on paired differences. Use empirical quantiles for variability if useful; interval on mean is not interval of individual outcomes. No claims from one lucky run. See PROJECT_SPEC for preregistered prediction and reserved-seed protocol.
+
+Within a simulation the environment generates exactly c_i independent observations per block. Each campaign reads index n_i before incrementing its own extraction count. Thus two strategies taking their third extraction from block i see the same observation even at different global operation numbers. Across simulations the streams are independent. For a paired comparison use one difference per simulation and estimate its standard error from the sample SD of those differences divided by the square root of the replication count.
+Per-block estimation error m_i−θ_i* (signed), abs error; overall RMSE sqrt(sum errors² / block count) with equal block weights, include unobserved blocks. Plot posterior SD sqrt(V) or variance with units; distinguish mixture variance from observation variance. Track allocations, decision order, posterior weights and sampled estimates. Random updates its own Normal belief for diagnostics only. For independent campaign outputs Y_r, report mean, sample SD (R>1), MC SE = SD/√R. Paired algorithm differences use same formula on paired differences. Use empirical quantiles for variability if useful; interval on mean is not interval of individual outcomes. No claims from one lucky run. See PROJECT_SPEC for preregistered prediction and reserved-seed protocol.
 
 ## 9. Validation cases
 - PDF at mean, categorical endpoints/zero weights, reproducible draws; statistical sampling checks with fixed seed and sensible tolerance.
@@ -91,3 +120,17 @@ Per-block estimation error m_i−θ_i* (signed), abs error; overall RMSE sqrt(su
 - Strategy state contains no truth; identical configured scenario across strategies; fixed seed repeatability and reset isolation; independent replicate streams; no stale UI results after configuration changes.
 
 The formulas here are the agreed model, not evidence that one algorithm outperforms another. All experimental findings remain pending.
+
+## Modelling Assumptions and Open Research Questions
+
+The Gaussian likelihood gives tractable conjugate updates and lets us study exploration and exploitation while controlling the uncertainty in each block. It has signed support. With $\sigma_i=\sqrt{\sigma_i^2}>0$, standardizing at zero gives
+
+$$P(X_i<0)=P\left(\frac{X_i-\theta_i^*}{\sigma_i}<-\frac{\theta_i^*}{\sigma_i}\right)=\Phi(-\theta_i^*/\sigma_i).$$
+
+At a true mean of zero, half the observations are negative. Clipping at zero censors the data and places probability mass at zero. Rejecting negative draws truncates the distribution. Either changes the likelihood. We retain signed observations and interpret signed rewards in grade-times-tonnage units. A negative reward has no literal interpretation as mineral mass.
+
+- **Positive support and barren blocks.** Could Gamma or log-normal observations preserve tractable inference? Which priors, predictive densities and posterior samplers would they require? For nonnegative $X$, $E[X]\geq\epsilon P(X\geq\epsilon)$ for every $\epsilon>0$. A zero mean therefore forces $X=0$ almost surely and variance zero. Should a separate geological state represent structural zeros?
+- **Economics.** With extraction costs and voluntary stopping, how would the oracle and a learner value one more observation when expected net reward is negative?
+- **Operations.** How would stochastic equipment productivity, variable tonnage and uncertain depletion change feasible allocations?
+- **Spatial information.** How could observing one block revise beliefs about neighbouring blocks and change the next decision?
+- **Application.** Which field data, geological checks and operational validation would a research platform need before its findings could inform actual mine planning? This laboratory is a controlled mathematical experiment.

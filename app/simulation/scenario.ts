@@ -1,0 +1,74 @@
+import type {
+  BlockState, EnvironmentTruth, ExperimentSettings, PreparedBlock, PreparedConfig, Scenario,
+} from "./types.ts"
+import { validateScenario } from "./validation.ts"
+import type { ValidationResult } from "./validation.ts"
+
+export type PreparationResult = ValidationResult & (
+  | { readonly valid: false }
+  | { readonly valid: true; readonly config: PreparedConfig
+      readonly truth: EnvironmentTruth; readonly settings: ExperimentSettings }
+)
+
+/** Snapshot only approved fields. A type annotation alone would leave extra
+ * properties (including hidden data) on the original nested objects.
+ * Only the environment and evaluation side should receive the truth snapshot.
+ */
+export function prepareScenario(scenario: Scenario, settings: ExperimentSettings): PreparationResult {
+  const validation = validateScenario(scenario, settings)
+  if (!validation.valid) return validation
+
+  const { operationBudget, tonnesPerOperation } = scenario.config
+  const blocks = scenario.config.blocks.map((block, index): PreparedBlock => {
+    const { capacity, weightSum } = validation.blocks[index]
+    const { mean, variance } = block.priorMeanGradeBelief
+    return {
+      id: block.id,
+      reserveTonnes: block.reserveTonnes,
+      observationVariance: block.observationVariance,
+      priorMeanGradeBelief: { mean, variance },
+      capacity,
+      hypotheses: block.hypotheses.map(hypothesis => ({
+        id: hypothesis.id,
+        variance: hypothesis.variance,
+        weight: hypothesis.weight / weightSum,
+      })),
+    }
+  })
+  // Construct own keys even for IDs such as "__proto__".
+  const trueMeanByBlock = Object.fromEntries(
+    blocks.map(({ id }) => [id, scenario.truth.trueMeanByBlock[id]])
+  )
+  return {
+    valid: true,
+    errors: validation.errors,
+    warnings: validation.warnings,
+    config: { operationBudget, tonnesPerOperation, blocks, totalCapacity: validation.totalCapacity },
+    truth: { trueMeanByBlock },
+    settings: { replications: settings.replications, seed: settings.seed },
+  }
+}
+
+/** Reject mismatched snapshots instead of reporting another block's reserves. */
+type ExtractionProgress = Pick<BlockState, "id" | "extractionCount">
+
+export function remainingOperations(block: PreparedBlock, progress: ExtractionProgress): number {
+  const { id, extractionCount } = progress
+  if (id !== block.id || !Number.isSafeInteger(extractionCount) ||
+      extractionCount < 0 || extractionCount > block.capacity) {
+    throw new RangeError("Extraction count must belong to this block and be within capacity.")
+  }
+  return block.capacity - extractionCount
+}
+
+export function isExtractable(block: PreparedBlock, progress: ExtractionProgress): boolean {
+  return remainingOperations(block, progress) > 0
+}
+
+/** Includes residual ore below the fixed tonnage of one full operation. */
+export function remainingReserveTonnes(config: PreparedConfig, progress: ExtractionProgress): number {
+  const block = config.blocks.find(candidate => candidate.id === progress.id)
+  if (!block) throw new RangeError("Unknown block ID.")
+  remainingOperations(block, progress)
+  return block.reserveTonnes - progress.extractionCount * config.tonnesPerOperation
+}
