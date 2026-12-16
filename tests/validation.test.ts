@@ -60,8 +60,8 @@ test("runtime projection removes hidden properties at every nested level and iso
   block.hypotheses[0].variance = 12
   block.priorMeanGradeBelief.mean = 8
   scenario.truth.trueMeanByBlock.B0 = 9
-  assert.deepEqual(result.config, { ...clean.config, totalCapacity: 2,
-    blocks: [{ ...clean.config.blocks[0], capacity: 2 }] })
+  assert.deepEqual(result.config, { ...clean.config, totalExtractionCapacity: 2,
+    blocks: [{ ...clean.config.blocks[0], extractionCapacity: 2 }] })
   assert.deepEqual(result.truth, clean.truth)
 })
 
@@ -96,6 +96,7 @@ test("250 tonnes allows two 100 tonne operations and leaves 50 tonnes", () => {
 
 test("insufficient capacity, idle blocks and one active component warn without blocking", () => {
   const scenario = fixture(2)
+  scenario.truth.trueMeanByBlock.B1 = 4
   scenario.config.operationBudget = 3
   scenario.config.blocks[0].reserveTonnes = 0
   const entries = scenario.config.blocks[0].hypotheses
@@ -212,7 +213,7 @@ test("full streams use aggregate capacity even with a one-operation budget", () 
   for (const block of scenario.config.blocks) block.reserveTonnes = 50_000
   // C = 100,000 and S*C = 10,000,000 exactly. One more replication exceeds only S*C.
   const experiment = { ...settings, replications: 100 }
-  assert.equal(prepared(scenario, experiment).config.totalCapacity, 100_000)
+  assert.equal(prepared(scenario, experiment).config.totalExtractionCapacity, 100_000)
   rejected(scenario, "settings.replications", { ...experiment, replications: 101 })
   scenario.config.blocks[0].reserveTonnes++
   rejected(scenario, "config.blocks")
@@ -256,4 +257,38 @@ test("cumulative precision uses the feasible count and includes prior precision"
   prepared(scenario)
   block.hypotheses[0].variance = 1e-308
   rejected(scenario, first + ".observationVariance")
+})
+
+test("master seed accepts exactly unsigned 32-bit integers", () => {
+  for (const seed of [0, 42, 4294967295]) prepared(fixture(), { ...settings, seed })
+  for (const seed of [-1, 0.1, 4294967296, Infinity, NaN]) {
+    rejected(fixture(), "settings.seed", { ...settings, seed })
+  }
+})
+
+test("the 1% negative-grade warning uses operation SD and accepts signed means", () => {
+  // The 1% threshold is near 2.32635 SD. Use points outside CDF approximation error.
+  for (const mean of [-2, 0, 4.65, 4.66]) {
+    const scenario = fixture()
+    scenario.truth.trueMeanByBlock.B0 = mean
+    scenario.config.blocks[0].observationVariance = 4
+    const { warnings } = prepared(scenario)
+    assert.equal(warnings.length, mean < 4.66 ? 1 : 0)
+    if (mean === 0) assert.match(warnings[0].message, /50\.000%/)
+  }
+})
+
+test("invalid noise does not produce a secondary grade warning", () => {
+  const scenario = fixture()
+  scenario.config.blocks[0].observationVariance = 0
+  const result = validateScenario(scenario, settings)
+  assert.equal(result.valid, false)
+  assert.deepEqual(result.warnings, [])
+})
+
+test("scale before squaring when checking extreme but usable grades", () => {
+  const scenario = fixture()
+  scenario.config.blocks[0].observationVariance = 1e300
+  scenario.config.blocks[0].priorMeanGradeBelief.mean = 1e160
+  prepared(scenario)
 })

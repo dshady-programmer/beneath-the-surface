@@ -14,5 +14,9 @@ export const LIMITS = {
 
 export const STRATEGY_COUNT = 4
 export const WEIGHT_SUM_TOLERANCE = 1e-10
-/** For the informational Gaussian tail warning once probability utilities exist. */
+/** Informational threshold for negative simulated grades. */
 export const NEGATIVE_GRADE_WARNING_PROBABILITY = 0.01
+
+export const DEFAULT_MASTER_SEED = 42
+export const MIN_MASTER_SEED = 0
+export const MAX_MASTER_SEED = 0xffff_ffff

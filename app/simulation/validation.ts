@@ -1,4 +1,8 @@
-import { LIMITS, STRATEGY_COUNT, WEIGHT_SUM_TOLERANCE } from "./constants.ts"
+import {
+  LIMITS, MAX_MASTER_SEED, MIN_MASTER_SEED, NEGATIVE_GRADE_WARNING_PROBABILITY,
+  STRATEGY_COUNT, WEIGHT_SUM_TOLERANCE,
+} from "./constants.ts"
+import { normalLogPdf, standardNormalCdf } from "./probability.ts"
 import type { BlockConfig, ExperimentSettings, Scenario } from "./types.ts"
 
 export interface ValidationIssue {
@@ -12,7 +16,7 @@ export interface ValidationResult {
 }
 
 interface BlockSummary {
-  readonly capacity: number
+  readonly extractionCapacity: number
   readonly weightSum: number
 }
 
@@ -20,7 +24,7 @@ interface BlockSummary {
 export type ScenarioValidation = ValidationResult & (
   | { readonly valid: false }
   | { readonly valid: true; readonly blocks: readonly BlockSummary[]
-      readonly totalCapacity: number }
+      readonly totalExtractionCapacity: number }
 )
 
 type Report = (field: string, message: string) => void
@@ -52,9 +56,10 @@ function checkVariance(variance: number, field: string, block: BlockConfig,
   if (!Number.isFinite(trueMean) || !Number.isFinite(block.priorMeanGradeBelief.mean) ||
       !Number.isFinite(block.observationVariance) || block.observationVariance <= 0) return
   const predictiveVariance = variance + block.observationVariance
-  const difference = trueMean - block.priorMeanGradeBelief.mean
-  if (!Number.isFinite(predictiveVariance) ||
-      !Number.isFinite(difference ** 2 / predictiveVariance)) {
+  try {
+    normalLogPdf(trueMean, block.priorMeanGradeBelief.mean, predictiveVariance)
+  } catch (exception) {
+    if (!(exception instanceof RangeError)) throw exception
     error(field, "Predictive calculation exceeds numeric range. Rescale grades and variances.")
   }
 }
@@ -88,21 +93,21 @@ function checkHypotheses(block: BlockConfig, path: string, trueMean: number,
 }
 
 /** Full streams cost S*C draws even when the campaigns stop at a small budget. */
-function checkWorkload(capacity: number, budget: number, replications: number,
+function checkWorkload(extractionCapacity: number, budget: number, replications: number,
                        error: Report, warn: Report) {
-  if (capacity === 0) error("config.blocks", "Provide enough ore for at least one extraction.")
-  else if (capacity < budget) warn("config.operationBudget", "Reserves will run out before the budget.")
+  if (extractionCapacity === 0) error("config.blocks", "Provide enough ore for at least one extraction.")
+  else if (extractionCapacity < budget) warn("config.operationBudget", "Reserves will run out before the budget.")
 
   function limit(count: number, maximum: number, field: string, adjustment: string) {
     if (!Number.isSafeInteger(count) || count > maximum) {
       error(field, "Count " + count + " exceeds the limit of " + maximum + ". " + adjustment)
     }
   }
-  limit(capacity, LIMITS.observationsPerSimulation, "config.blocks",
+  limit(extractionCapacity, LIMITS.observationsPerSimulation, "config.blocks",
     "Reduce reserves or increase tonnes per operation to shorten observation streams.")
-  limit(replications * capacity, LIMITS.observationsPerExperiment, "settings.replications",
-    "Reduce replications or total capacity to generate fewer observations.")
-  limit(STRATEGY_COUNT * replications * Math.min(budget, capacity),
+  limit(replications * extractionCapacity, LIMITS.observationsPerExperiment, "settings.replications",
+    "Reduce replications or total extraction capacity to generate fewer observations.")
+  limit(STRATEGY_COUNT * replications * Math.min(budget, extractionCapacity),
     LIMITS.operationsPerExperiment, "config.operationBudget",
     "Reduce the budget or replications to run fewer operations across all four campaigns.")
 }
@@ -121,7 +126,7 @@ export function validateScenario(scenario: Scenario, settings: ExperimentSetting
   const budgetValid = checkInteger(operationBudget, "config.operationBudget", 1, LIMITS.operationBudget, error)
   const tonnesValid = checkInteger(tonnesPerOperation, "config.tonnesPerOperation", 1, LIMITS.tonnesPerOperation, error)
   const replicationsValid = checkInteger(replications, "settings.replications", 1, LIMITS.replications, error)
-  if (!Number.isFinite(seed)) error("settings.seed", "Enter a finite seed.")
+  checkInteger(seed, "settings.seed", MIN_MASTER_SEED, MAX_MASTER_SEED, error)
   if (!checkInteger(blocks.length, "config.blocks", 1, LIMITS.blocks, error)) {
     return { valid: false, errors, warnings }
   }
@@ -129,10 +134,11 @@ export function validateScenario(scenario: Scenario, settings: ExperimentSetting
   const blockIds = new Set<string>()
   const hypothesisIds = new Set<string>()
   const summaries: BlockSummary[] = []
-  let totalCapacity = 0
+  let totalExtractionCapacity = 0
   let capacitiesValid = tonnesValid
   for (const [index, block] of blocks.entries()) {
     const path = "config.blocks[" + index + "]"
+    const previousErrors = errors.length
     checkId(block.id, path + ".id", blockIds, error)
     const truthField = "truth.trueMeanByBlock[" + JSON.stringify(block.id) + "]"
     const trueMean = Object.hasOwn(trueMeanByBlock, block.id) ? trueMeanByBlock[block.id] : NaN
@@ -155,27 +161,34 @@ export function validateScenario(scenario: Scenario, settings: ExperimentSetting
       capacitiesValid = false
       continue
     }
-    const capacity = Math.floor(block.reserveTonnes / tonnesPerOperation)
-    if (capacity === 0) warn(path + ".reserveTonnes", "This block cannot supply one full operation.")
+    const extractionCapacity = Math.floor(block.reserveTonnes / tonnesPerOperation)
+    if (extractionCapacity === 0) warn(path + ".reserveTonnes", "This block cannot supply one full operation.")
     // At most min(T, c_i) observations can contribute to a block's precision.
-    if (capacity > 0 && budgetValid && Number.isFinite(noise) && noise > 0 &&
+    if (extractionCapacity > 0 && budgetValid && Number.isFinite(noise) && noise > 0 &&
         block.hypotheses.length <= LIMITS.hypothesesPerBlock) {
-      const addedPrecision = Math.min(operationBudget, capacity) / noise
+      const addedPrecision = Math.min(operationBudget, extractionCapacity) / noise
       const variances = [prior.variance, ...block.hypotheses.map(h => h.variance)]
       if (!Number.isFinite(addedPrecision) || variances.some(variance =>
         Number.isFinite(1 / variance) && !Number.isFinite(1 / variance + addedPrecision))) {
         error(path + ".observationVariance", "Increase variance to keep posterior precision finite.")
       }
     }
-    summaries.push({ capacity, weightSum })
-    totalCapacity += capacity
+    if (errors.length === previousErrors && extractionCapacity > 0) {
+      const probability = standardNormalCdf(-trueMean / Math.sqrt(noise))
+      if (probability > NEGATIVE_GRADE_WARNING_PROBABILITY) {
+        warn(truthField, "Estimated chance of a negative grade per extraction is about " +
+          (100 * probability).toFixed(3) + "%. Signed grades are allowed in this laboratory.")
+      }
+    }
+    summaries.push({ extractionCapacity, weightSum })
+    totalExtractionCapacity += extractionCapacity
   }
   for (const id of Object.getOwnPropertyNames(trueMeanByBlock)) {
     if (!blockIds.has(id)) error("truth.trueMeanByBlock[" + JSON.stringify(id) + "]", "Remove this unmatched truth entry.")
   }
   if (capacitiesValid && budgetValid && replicationsValid) {
-    checkWorkload(totalCapacity, operationBudget, replications, error, warn)
+    checkWorkload(totalExtractionCapacity, operationBudget, replications, error, warn)
   }
   if (errors.length) return { valid: false, errors, warnings }
-  return { valid: true, errors, warnings, blocks: summaries, totalCapacity }
+  return { valid: true, errors, warnings, blocks: summaries, totalExtractionCapacity }
 }

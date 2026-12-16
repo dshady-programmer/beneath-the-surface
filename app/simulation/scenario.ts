@@ -20,14 +20,14 @@ export function prepareScenario(scenario: Scenario, settings: ExperimentSettings
 
   const { operationBudget, tonnesPerOperation } = scenario.config
   const blocks = scenario.config.blocks.map((block, index): PreparedBlock => {
-    const { capacity, weightSum } = validation.blocks[index]
+    const { extractionCapacity, weightSum } = validation.blocks[index]
     const { mean, variance } = block.priorMeanGradeBelief
     return {
       id: block.id,
       reserveTonnes: block.reserveTonnes,
       observationVariance: block.observationVariance,
       priorMeanGradeBelief: { mean, variance },
-      capacity,
+      extractionCapacity,
       hypotheses: block.hypotheses.map(hypothesis => ({
         id: hypothesis.id,
         variance: hypothesis.variance,
@@ -43,7 +43,7 @@ export function prepareScenario(scenario: Scenario, settings: ExperimentSettings
     valid: true,
     errors: validation.errors,
     warnings: validation.warnings,
-    config: { operationBudget, tonnesPerOperation, blocks, totalCapacity: validation.totalCapacity },
+    config: { operationBudget, tonnesPerOperation, blocks, totalExtractionCapacity: validation.totalExtractionCapacity },
     truth: { trueMeanByBlock },
     settings: { replications: settings.replications, seed: settings.seed },
   }
@@ -55,10 +55,10 @@ type ExtractionProgress = Pick<BlockState, "id" | "extractionCount">
 export function remainingOperations(block: PreparedBlock, progress: ExtractionProgress): number {
   const { id, extractionCount } = progress
   if (id !== block.id || !Number.isSafeInteger(extractionCount) ||
-      extractionCount < 0 || extractionCount > block.capacity) {
-    throw new RangeError("Extraction count must belong to this block and be within capacity.")
+      extractionCount < 0 || extractionCount > block.extractionCapacity) {
+    throw new RangeError("Extraction count must belong to this block and be within extraction capacity.")
   }
-  return block.capacity - extractionCount
+  return block.extractionCapacity - extractionCount
 }
 
 export function isExtractable(block: PreparedBlock, progress: ExtractionProgress): boolean {

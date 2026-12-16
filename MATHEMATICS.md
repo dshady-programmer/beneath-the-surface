@@ -18,6 +18,25 @@ $$V_{n+1}=\frac{\sigma^2 V_n}{\sigma^2+V_n},\quad \mu_{n+1}=\frac{\mu_n/V_n+x/\s
 
 Equivalent numerically convenient mean: μ_new = μ_old + V_old/(V_old+σ²) × (x−μ_old). Previous posterior becomes the next prior because conditional iid likelihood factors multiply. Batch and sequential inference agree. Unknown observation variance would require another model (e.g. inverse-gamma given known mean, normal-inverse-gamma for joint inference), out of scope.
 
+### Why sequential and batch inference agree
+
+Peter independently derived this equivalence by recursive substitution. One observation $x_t$ is the aggregate mean grade (g/t) of one extraction. Its conditional variance $\sigma^2$ is measured across operations in $(\mathrm{g/t})^2$. It already describes material at the configured extraction scale. We do not divide it by tonnes or by the number of past observations.
+
+Write $\lambda_t=1/V_t$ for precision and $b_t=\mu_t/V_t$ for the precision-weighted centre. The one-observation update gives
+
+$$\lambda_t=\lambda_{t-1}+1/\sigma^2,\qquad b_t=b_{t-1}+x_t/\sigma^2.$$
+
+Substitute the preceding update repeatedly. After $n$ observations of this block,
+
+$$1/V_n=1/V_0+\sum_{t=1}^n1/\sigma^2=1/V_0+n/\sigma^2,$$
+$$\mu_n/V_n=\mu_0/V_0+\sum_{t=1}^n x_t/\sigma^2=\mu_0/V_0+n\bar x/\sigma^2.$$
+
+Taking the reciprocal of precision and multiplying the second equation by $V_n$ recovers the batch variance and mean. This also holds separately within each hypothesis. The base case is the prior. Each additional observation adds its two terms exactly once.
+
+For a batch of $n>0$ new conditionally independent operations, $\operatorname{Var}(\bar X\mid\theta)=n\sigma^2/n^2=\sigma^2/n$. The predictive variance of that batch mean under a current component of variance $V$ is $V+\sigma^2/n$. For one incoming observation it is $V+\sigma^2$. Past evidence is already in the current posterior. Using the cumulative count again would overstate the new observation's precision. Equivalent inference for a fixed sequence still requires intermediate updates when an adaptive policy uses them to select the next block.
+
+The largest feasible count per block is $n_{\max}=\min(T,c_i)$. Validation checks whether $1/V_0+n_{\max}/\sigma^2$ is representable for the standard prior and every component. This upper bound uses no observed data and leaves beliefs untouched.
+
 ## 3. Hierarchical prior and marginal likelihood
 H ~ Categorical(w_01,…,w_0K), θ | H=j ~ N(μ_0j,V_0j). We interpret H as a latent prior reliability hypothesis, not a physical change in geology. Shared μ_0j by default; different V_0j. Weights sum to 1. The marginal prior is a density mixture, not a weighted sum of independent normal draws.
 
@@ -95,6 +114,26 @@ Sample H~Categorical(w_1,…,w_K) then θ~N(μ_H,V_H). Two components: Bernoulli
 
 At decision t, feasible blocks F_t have at least q tonnes left. Random chooses uniformly. Greedy chooses largest standard posterior mean. Standard TS independently draws θ_i from each feasible block's normal posterior, chooses largest. Hierarchical TS independently draws θ_i from each feasible block's mixture, chooses largest. Each maximum-based strategy breaks exact ties uniformly among maximizers using its own seeded stream. Independence relies on our separate block priors; shared hyperparameters would require joint posterior draws. Only chosen block gets an observation/update. Do not sample from predictive observation distribution to select; sample underlying mean θ. q is equal so maximizing sampled mean maximizes sampled expected immediate reward.
 
+### Reproducible random draws
+
+The hash initializes a stream. The generator advances that stream. Encode the JSON array [1, masterSeed, replicationIndex, purpose, id] in UTF-8 with no added whitespace or Unicode normalization. Version 1 uses a uint32 master seed (default 42), zero-based index, purpose "observation" or "strategy", and the exact block or strategy ID. Use MurmurHash3_x86_128 with internal seed 0, reading little-endian lanes and taking the four unsigned result words in reference order. Replace the absorbing all-zero state with [1,0,0,0].
+
+Each xoshiro128** 1.1 closure owns its copied state. Its nonzero state cycle has period $2^{128}-1$. Divide the unsigned output by $2^{32}$ to obtain a uniform grid in $[0,1)$. Distinct keys avoid sharing mutable state. Hash collisions and overlapping subsequences remain possible. This generator is for simulation only. See SOURCES.md for algorithms and reference vectors.
+
+For independent ideal uniforms $0<U_1<1$ and $0\le U_2<1$, Box–Muller gives
+
+$$r=\sqrt{-2\log U_1},\quad Z_1=r\cos(2\pi U_2),\quad Z_2=r\sin(2\pi U_2).$$
+
+The two variates are independent standard Normals in the continuous model. Return $\mu+\sqrt{V}Z_1$ and cache $Z_2$ (including zero) in that stream's sampler. Transform the spare with the next call's parameters. A pair consumes two uniforms plus any radial zero retries. Reject 32 consecutive radial zeros and invalid uniform values. Keep signed samples unchanged.
+
+Categorical sampling validates probabilities within $10^{-10}$ of unit sum, normalizes and scans half-open cumulative intervals in original hypothesis order. Skip zero widths. Only rounding residue can fall through to the last positive index. A grid spacing of $2^{-32}$ and finite-precision cumulative sums can distort or miss very small probabilities. Keeping finite log weights protects later inference even if conversion to ordinary probabilities underflows.
+
+### Numerical evaluation
+
+For a Normal density at $x$, standardize first with $z=(x-\mu)/\sqrt V$. Evaluate $-\tfrac12(\log(2\pi)+\log V)-\tfrac12 z^2$ directly. Scale before squaring to avoid unnecessary overflow. Ordinary density can underflow to zero. An unrepresentable log density or normalized finite log ratio raises an error. LogSumExp excludes one maximum from the shifted sum and uses log1p on the remainder to preserve small contributions. Empty and all-zero masses have log sum $-\infty$ and cannot be normalized.
+
+For informational warnings, $\Phi(z)=(1+\operatorname{erf}(z/\sqrt2))/2$. Use Abramowitz and Stegun 7.1.26 at $|z|/\sqrt2$, computing the small complementary tail directly. The stated erf absolute error of $1.5\times10^{-7}$ implies about $7.5\times10^{-8}$ CDF absolute error plus rounding. Relative accuracy in extreme tails can be poor. Zero maps exactly to 0.5. The warning uses a strict estimated probability above 1%. Values very close to the cutoff can be affected by approximation error. This CDF plays no role in Bayesian inference.
+
 ## 7. Environment, oracle and regret
 q>0 constant tonnes per operation; Q_i reserves; c_i=floor(Q_i/q) feasible full operations. n_i counts used. Stop after T_eff=min(T,sum c_i) or no eligible blocks. Reward r_t=q x_t is signed. For physical grades in g/t and q tonnes, the product measures simulated contained grams. Expected reward of block i = q θ_i*. Remaining Q_i−n_i q.
 
@@ -108,7 +147,7 @@ Even when all remaining means are negative, the oracle must fill the same number
 
 ## 8. Evaluation
 
-Within a simulation the environment generates exactly c_i independent observations per block. Each campaign reads index n_i before incrementing its own extraction count. Thus two strategies taking their third extraction from block i see the same observation even at different global operation numbers. Across simulations the streams are independent. For a paired comparison use one difference per simulation and estimate its standard error from the sample SD of those differences divided by the square root of the replication count.
+Within a simulation the environment generates exactly c_i independent observations per block. Each campaign reads index n_i before incrementing its own extraction count. Thus two strategies taking their third extraction from block i see the same observation even at different global operation numbers. The statistical model assumes independent replications. The implementation uses separately keyed pseudorandom streams. For a paired comparison use one difference per simulation and estimate its standard error from the sample SD of those differences divided by the square root of the replication count.
 Per-block estimation error m_i−θ_i* (signed), abs error; overall RMSE sqrt(sum errors² / block count) with equal block weights, include unobserved blocks. Plot posterior SD sqrt(V) or variance with units; distinguish mixture variance from observation variance. Track allocations, decision order, posterior weights and sampled estimates. Random updates its own Normal belief for diagnostics only. For independent campaign outputs Y_r, report mean, sample SD (R>1), MC SE = SD/√R. Paired algorithm differences use same formula on paired differences. Use empirical quantiles for variability if useful; interval on mean is not interval of individual outcomes. No claims from one lucky run. See PROJECT_SPEC for preregistered prediction and reserved-seed protocol.
 
 ## 9. Validation cases
@@ -134,3 +173,11 @@ At a true mean of zero, half the observations are negative. Clipping at zero cen
 - **Operations.** How would stochastic equipment productivity, variable tonnage and uncertain depletion change feasible allocations?
 - **Spatial information.** How could observing one block revise beliefs about neighbouring blocks and change the next decision?
 - **Application.** Which field data, geological checks and operational validation would a research platform need before its findings could inform actual mine planning? This laboratory is a controlled mathematical experiment.
+
+### What determines the variability of an extraction grade?
+
+How do sampling unit size, extraction tonnage, spatial dependence and mineral occurrence affect the variability of aggregate grades? For $m$ equal-mass units with grades $Y_j$,
+
+$$\operatorname{Var}\left(\frac1m\sum_jY_j\right)=\frac{\sum_j\operatorname{Var}(Y_j)+2\sum_{j<k}\operatorname{Cov}(Y_j,Y_k)}{m^2}.$$
+
+Independent identically distributed units of variance $\tau^2$ give $\tau^2/m$. Positive spatial covariance can reduce the benefit of averaging. Dividing 100 tonnes into more labels creates no new independent evidence. The laboratory keeps tonnage and operation-level variance independently configurable to isolate their effects. Future research could model occurrence counts with a Poisson model where justified, positive continuous quantities with a Gamma model, and barren material through a separate zero state. How would sampling geometry and spatial structure inform those choices?

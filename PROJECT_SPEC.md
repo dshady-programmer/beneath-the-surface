@@ -33,21 +33,27 @@ Illustrative scenarios (not observed field data):
 
 ## Approved architecture and validation
 
-Peter's MILESTONE_1_REVIEW.md governs these decisions. A simulation is one replication. Each simulation contains four campaigns, one per strategy. An operation is a single extraction within a campaign. Replication count and seed belong to experiment settings. Keep identity generation independent of sampling, with stable, unique block and hypothesis IDs assigned once at creation. Preserve hypothesis IDs through inference.
+Peter's MILESTONE_2_REVIEW.md refines MILESTONE_1_REVIEW.md and governs conflicting decisions. A simulation is one replication. Each simulation contains four campaigns, one per strategy. An operation is a single extraction within a campaign. Replication count and seed belong to experiment settings. Keep identity generation independent of sampling, with stable, unique block and hypothesis IDs assigned once at creation. Preserve hypothesis IDs through inference.
 
 Prepare a fresh public configuration and separate hidden truth. A strategy will receive a further explicit projection of feasible IDs and, where appropriate, current beliefs. Never pass streams, evaluation or truth to strategies. The original prior remains fixed in configuration. At count zero the current belief is the prior. After each extraction retain the selected block's new posterior, including after depletion. Future updates use old component parameters for both predictive densities and posterior calculations. Maintain normalized natural-log weights.
 
 Each transition will compute the next operation number once and link the decision and evaluation histories by operation ID, campaign ID and number. The observed mean grade describes the extracted material for that single operation. Keep immutable before/after snapshots for interactive inspection. Aggregate repeated runs using the outcomes needed for paired comparisons and planned plots.
 
-Use positive whole tonnes per operation and nonnegative whole reserves. Cache c_i = floor(Q_i/q) once. At extraction count n_i, remaining tonnes are Q_i − n_i q and remaining operations are c_i − n_i. Require at least one extractable block. Warn about individual unavailable blocks, insufficient total capacity or one active hypothesis. The provisional 1% negative-grade warning awaits the Gaussian probability utilities. Accept weight totals within 1e-10 of one and normalize only the prepared copy. Require one finite truth per block with no unmatched entries.
+Use positive whole tonnes per operation and nonnegative whole reserves. Cache c_i = floor(Q_i/q) as extractionCapacity and its sum as totalExtractionCapacity. Both count full operations. At extraction count n_i, remaining tonnes are Q_i − n_i q and remaining operations are c_i − n_i. Require at least one extractable block. Warn about individual unavailable blocks, insufficient total capacity or one active hypothesis. For extractable blocks with valid inputs, warn when the estimated probability of a negative observation exceeds 1%. Signed grades remain permitted. Accept weight totals within 1e-10 of one and normalize only the prepared copy. Require one finite truth per block with no unmatched entries.
 
 Provisional maxima in app/simulation/constants.ts are 20 blocks, 10 hypotheses per block, 1,000,000 tonnes per block, 100,000 tonnes per operation, 1,000 operations per campaign and 1,000 replications. With S simulations, budget T and total capacity C, enforce three independent limits.
 
 - C ≤ 100,000 generated observations per simulation.
 - 4 S min(T,C) ≤ 2,000,000 extractions per experiment.
-- S C ≤ 10,000,000 generated observations per experiment (Codex proposal pending Peter's review).
+- S C ≤ 10,000,000 generated observations per experiment (provisional until benchmarked with the engine).
 
 These counts approximate workload. Benchmark with different block and hypothesis counts before revising limits with Peter. Later, generate exactly c_i observations per block once per simulation, regardless of T. Each campaign reads index n_i before incrementing its own count. Run campaigns sequentially and simulations in responsive batches. Release streams after aggregation. Keep browser scheduling, progress and cancellation separate from the mathematical engine.
+
+## Reproducibility and local checks
+
+Use the master seed 42 by default and accept integers from 0 to 4294967295. A versioned UTF-8 JSON key combines seed, zero-based replication, domain and stable ID. MurmurHash3_x86_128 derives the initial state for xoshiro128**. MATHEMATICS.md specifies the encoding and endpoint conventions. Preserve the seed, algorithm version, configuration, block IDs and order, hypothesis order and draw sequence for replay. Fresh run UUIDs never enter the keys. Separate streams by block and strategy. Reuse one Normal sampler with its own spare per stream. Statistical independence is a modelling assumption. Distinct keys do not guarantee disjoint sequences.
+
+Run npm test for Node's native TypeScript tests, npm run typecheck for strict app and test checking, and node tools/check.mjs for local course restrictions. Runtime code stays inside app/. The probability tests use development seed 20261216 with fixed keys test-uniform, test-normal and test-categorical. These are simulated sanity checks only. For N = 100,000, compare the Normal sample mean to its target within six times sqrt(V/N) and unbiased sample variance (denominator N−1) within six times V sqrt(2/(N−1)). Check standardized adjacent pair products against zero within 6/sqrt(N/2). For uniform draws use the same six-standard-error criterion with variance 1/12 and fourth central moment 1/80. Each categorical proportion uses six times sqrt(p(1−p)/N). These conservative thresholds catch large distribution or cache errors without prescribing exact frequencies. They cannot certify random generator quality or predict strategy performance.
 
 ## User journey
 Introduce decision problem → select preset or configure constraints and priors → record prediction, confidence (0–100%) and rationale before running → choose one simulation or repeated simulations → observe results and revisit prediction. Keep truth visible in configuration for learning but never pass it to strategies. Offer optional conceal/reveal in UI if approved; oracle outputs can reveal information, so label them.
@@ -80,7 +86,7 @@ Synthetic parameters are chosen for illustrative stress tests, not calibrated ge
 - Video guide: ~140 spoken words; 0–15s question/interest, 15–40s model/key visual, 40–60s findings and uncertainty. Show app/chart/thumbnail. Record narration and screen separately if useful; no camera necessary.
 
 ## Development priorities
-First correct engine + tests; then useful accessible UI; then polish and evaluation. Keep actual results and decisions as pending until observed/approved. Milestone 1 covers contracts, validation, scenario preparation and capacity helpers only. See AGENTS.md for review gates.
+First correct engine + tests; then useful accessible UI; then polish and evaluation. Keep actual results and decisions as pending until observed/approved. Milestones 1 and 2 cover contracts, validation, preparation, capacity helpers, reproducible streams and probability utilities. See AGENTS.md for review gates.
 
 ## Modelling Assumptions and Open Research Questions
 
@@ -89,3 +95,5 @@ The Gaussian experiment isolates exploration and exploitation using tractable co
 How could positive-support likelihoods and structural zeros represent ore and barren blocks? How would costs and voluntary stopping change the oracle? What if equipment productivity, extraction tonnage and depletion were uncertain? How should neighbouring observations inform spatially related blocks? What validation would be needed to move from a controlled research platform towards operational mine planning?
 
 Revisit these questions at project end under **Future Research Directions** in README. Obtain Peter's approved writing samples and review the outline and wording with him first.
+
+How does operation-level grade variance depend on extraction tonnage, sample support, mineral occurrence and spatial covariance? Each operation currently provides one aggregate mean grade in g/t. Its conditional variance in (g/t)² is configured separately from tonnage to allow controlled comparisons. Arbitrary subdivisions of a load cannot create independent evidence. Explore count models such as Poisson, continuous positive models such as Gamma, structural zeros and spatial dependence where field evidence warrants them. See MATHEMATICS.md for the covariance formula.

@@ -23,7 +23,7 @@ export interface HypothesisConfig {
 export interface BlockConfig {
   readonly id: BlockId
   readonly reserveTonnes: number
-  /** Known conditional variance of one simulated extraction grade. */
+  /** Conditional variance of one operation's aggregate mean grade, in (g/t)^2. */
   readonly observationVariance: number
   readonly priorMeanGradeBelief: NormalBelief
   readonly hypotheses: readonly HypothesisConfig[]
@@ -52,12 +52,12 @@ export interface ExperimentSettings {
 
 export interface PreparedBlock extends BlockConfig {
   /** Full operations possible with the original reserve, independent of budget. */
-  readonly capacity: number
+  readonly extractionCapacity: number
 }
 
 export interface PreparedConfig extends ScenarioConfig {
   readonly blocks: readonly PreparedBlock[]
-  readonly totalCapacity: number
+  readonly totalExtractionCapacity: number
 }
 
 export interface StandardBelief {
