@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { createRandomSource, deriveRandomState, murmurHash3x86_128 } from "../app/simulation/random.ts"
+import { createUint32Source, uniform53, UNIFORM_VERSION, createRandomSource, deriveRandomState, murmurHash3x86_128 } from "../app/simulation/random.ts"
 import type { RandomState, StreamKey } from "../app/simulation/random.ts"
 
 const key = { purpose: "observation", replicationIndex: 0, id: "greedy" } as const
@@ -25,20 +25,20 @@ test("independent BigInt reference covers full blocks, Unicode tuple and partial
 })
 
 test("xoshiro128** matches ten reference outputs published by rand_xoshiro", () => {
-  assert.deepEqual(draws([1, 2, 3, 4]).map(u => u * 2 ** 32),
+  assert.deepEqual(Array.from({ length: 10 }, createUint32Source([1, 2, 3, 4])),
     [11520, 0, 5927040, 70819200, 2031721883, 1637235492, 1287239034,
       3734860849, 3729100597, 4258142804])
 })
 
-test("generator copies state, remaps all-zero and stays on the uint32 grid", () => {
+test("generator copies state, remaps all-zero and stays on the 53-bit grid", () => {
   const state: [number, number, number, number] = [1, 2, 3, 4]
   const random = createRandomSource(state)
   state[1] = 0
-  assert.equal(random(), 11520 / 2 ** 32)
+  assert.equal(random(), (11520 >>> 5) / 2 ** 27)
   assert.deepEqual(draws([0, 0, 0, 0]), draws([1, 0, 0, 0]))
   for (let i = 0; i < 10000; i++) {
     const u = random()
-    assert.ok(u >= 0 && u < 1 && Number.isInteger(u * 2 ** 32))
+    assert.ok(u >= 0 && u < 1 && Number.isInteger(u * 2 ** 53))
   }
 })
 
@@ -83,7 +83,7 @@ test("invalid seed, state words and stream identities fail before coercion", () 
 
 test("simulated uniforms have the expected mean and unbiased variance", t => {
   // For ideal U(0,1), variance = 1/12 and fourth central moment = 1/80.
-  // The finite grid's mean offset 2^-33 is negligible at this sample size.
+  // The finite grid's mean offset 2^-54 is negligible at this sample size.
   const count = 100_000
   const random = createRandomSource(deriveRandomState({ ...key, id: "test-uniform" }, 20261216))
   let sum = 0
@@ -99,4 +99,20 @@ test("simulated uniforms have the expected mean and unbiased variance", t => {
   t.diagnostic(JSON.stringify({ uniformMean: 0.5 + sum / count, uniformVariance: variance }))
   assert.ok(Math.abs(sum / count) <= 6 * Math.sqrt(target / count))
   assert.ok(Math.abs(variance - target) <= 6 * varianceSE)
+})
+
+test("uniform v2 consumes two words and retains exactly their high 27 and 26 bits", () => {
+  assert.equal(UNIFORM_VERSION, 2)
+  const words = [31, 63, 32, 64, 0xffffffff, 0xffffffff]
+  const next = () => words.shift()!
+  assert.equal(uniform53(next), 0)
+  assert.equal(words.length, 4)
+  assert.equal(uniform53(next), (2 ** 26 + 1) / 2 ** 53)
+  assert.equal(uniform53(next), 1 - 2 ** -53)
+  assert.equal(words.length, 0)
+  assert.throws(() => uniform53(() => -1), /uint32/)
+  const source = createRandomSource([1, 2, 3, 4])
+  source()
+  // Use raw reference words three and four, with integer division instead of shifts.
+  assert.equal(source(), (Math.floor(5927040 / 32) * 2 ** 26 + Math.floor(70819200 / 64)) / 2 ** 53)
 })

@@ -29,6 +29,10 @@ export type ScenarioValidation = ValidationResult & (
 
 type Report = (field: string, message: string) => void
 
+function checkName(name: string, field: string, error: Report) {
+  if (typeof name !== "string" || !name.trim()) error(field, "Enter a nonblank display name.")
+}
+
 function checkId(id: string, field: string, seen: Set<string>, error: Report) {
   if (typeof id !== "string" || !id.trim()) error(field, "Enter a nonempty ID.")
   else if (seen.has(id)) error(field, "Choose a unique ID.")
@@ -74,6 +78,7 @@ function checkHypotheses(block: BlockConfig, path: string, trueMean: number,
   let sum = 0
   for (const [index, hypothesis] of block.hypotheses.entries()) {
     const item = field + "[" + index + "]"
+    checkName(hypothesis.name, item + ".name", error)
     checkId(hypothesis.id, item + ".id", ids, error)
     checkVariance(hypothesis.variance, item + ".variance", block, trueMean, error)
     if (!Number.isFinite(hypothesis.weight) || hypothesis.weight < 0) {
@@ -139,6 +144,7 @@ export function validateScenario(scenario: Scenario, settings: ExperimentSetting
   for (const [index, block] of blocks.entries()) {
     const path = "config.blocks[" + index + "]"
     const previousErrors = errors.length
+    checkName(block.name, path + ".name", error)
     checkId(block.id, path + ".id", blockIds, error)
     const truthField = "truth.trueMeanByBlock[" + JSON.stringify(block.id) + "]"
     const trueMean = Object.hasOwn(trueMeanByBlock, block.id) ? trueMeanByBlock[block.id] : NaN

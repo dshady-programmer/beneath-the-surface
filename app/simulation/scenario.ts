@@ -24,12 +24,14 @@ export function prepareScenario(scenario: Scenario, settings: ExperimentSettings
     const { mean, variance } = block.priorMeanGradeBelief
     return {
       id: block.id,
+      name: block.name,
       reserveTonnes: block.reserveTonnes,
       observationVariance: block.observationVariance,
       priorMeanGradeBelief: { mean, variance },
       extractionCapacity,
       hypotheses: block.hypotheses.map(hypothesis => ({
         id: hypothesis.id,
+        name: hypothesis.name,
         variance: hypothesis.variance,
         weight: hypothesis.weight / weightSum,
       })),

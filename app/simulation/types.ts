@@ -16,12 +16,15 @@ export interface NormalBelief {
 /** Initial dimensionless probability and variance at the shared geological centre. */
 export interface HypothesisConfig {
   readonly id: HypothesisId
+  readonly name: string
   readonly weight: number
   readonly variance: number
 }
 
 export interface BlockConfig {
   readonly id: BlockId
+  /** Editable display label. Stable IDs alone identify blocks in streams and state. */
+  readonly name: string
   readonly reserveTonnes: number
   /** Conditional variance of one operation's aggregate mean grade, in (g/t)^2. */
   readonly observationVariance: number

@@ -88,10 +88,10 @@ export function deriveRandomState(key: StreamKey, masterSeed = DEFAULT_MASTER_SE
 }
 
 /** Blackman and Vigna's xoshiro128** 1.1. Each closure owns a private copy.
- * Dividing the unsigned output by 2^32 gives a 32-bit grid in [0,1).
+ * Expose raw words separately so the reference sequence can be tested directly.
  * For reproducible simulation only. See SOURCES.md for attribution.
  */
-export function createRandomSource(initial: RandomState): RandomSource {
+export function createUint32Source(initial: RandomState): () => number {
   if (initial.length !== 4 || !Array.from(initial).every(isUint32)) {
     throw new RangeError("Random state requires four uint32 words.")
   }
@@ -105,6 +105,24 @@ export function createRandomSource(initial: RandomState): RandomSource {
     a ^= d
     c ^= shifted
     d = rotateLeft(d, 11)
-    return output / 0x1_0000_0000
+    return output
   }
+}
+
+/** Record separately from the stream key version. Version 1 used one word. */
+export const UNIFORM_VERSION = 2
+
+/** Combine 27 and 26 high bits. The numerator is an exactly representable
+ * integer from 0 to 2^53 - 1. Each call consumes exactly two raw words.
+ */
+export function uniform53(nextUint32: () => number): number {
+  const high = nextUint32()
+  const low = nextUint32()
+  if (!isUint32(high) || !isUint32(low)) throw new RangeError("Expected two uint32 words.")
+  return ((high >>> 5) * 2 ** 26 + (low >>> 6)) / 2 ** 53
+}
+
+export function createRandomSource(initial: RandomState): RandomSource {
+  const nextUint32 = createUint32Source(initial)
+  return () => uniform53(nextUint32)
 }

@@ -9,13 +9,13 @@ const settings = { seed: 17, replications: 1 }
 
 function fixture(count = 1) {
   const blocks = Array.from({ length: count }, (_, index) => ({
-    id: "B" + index,
+    id: "B" + index, name: "Block",
     reserveTonnes: 250,
     observationVariance: 1,
     priorMeanGradeBelief: { mean: -0.25, variance: 0.01 },
     hypotheses: [
-      { id: "strong" + index, weight: 0.9, variance: 0.01 },
-      { id: "weak" + index, weight: 0.1, variance: 1 },
+      { id: "strong" + index, name: "Strong", weight: 0.9, variance: 0.01 },
+      { id: "weak" + index, name: "Weak", weight: 0.1, variance: 1 },
     ],
   }))
   const trueMeanByBlock: Record<string, number> = Object.fromEntries(blocks.map(b => [b.id, 0]))
@@ -69,7 +69,7 @@ test("normalize only the prepared weights and preserve IDs and exact zeros", () 
   const scenario = fixture()
   const entries = scenario.config.blocks[0].hypotheses
   entries[0].weight += 5e-11
-  entries.push({ id: "inactive", weight: 0, variance: 3 })
+  entries.push({ id: "inactive", name: "Inactive", weight: 0, variance: 3 })
   const original = structuredClone(scenario)
   const normalized = prepared(scenario).config.blocks[0].hypotheses
   assert.deepEqual(scenario, original)
@@ -180,7 +180,7 @@ test("block and hypothesis counts accept their maxima and reject empty or excess
   for (const count of [0, 10, 11]) {
     const scenario = fixture()
     scenario.config.blocks[0].hypotheses = Array.from({ length: count },
-      (_, index) => ({ id: String(index), variance: 1, weight: 1 / count }))
+      (_, index) => ({ id: String(index), name: "Hypothesis", variance: 1, weight: 1 / count }))
     if (count === 10) prepared(scenario)
     else rejected(scenario, hypotheses)
   }
@@ -291,4 +291,15 @@ test("scale before squaring when checking extreme but usable grades", () => {
   scenario.config.blocks[0].observationVariance = 1e300
   scenario.config.blocks[0].priorMeanGradeBelief.mean = 1e160
   prepared(scenario)
+})
+
+test("editable names may repeat but cannot be blank", () => {
+  const scenario = fixture(2)
+  const block = scenario.config.blocks[0]
+  block.hypotheses[0].name = block.hypotheses[1].name
+  prepared(scenario)
+  block.name = "  "
+  block.hypotheses[1].name = ""
+  rejected(scenario, first + ".name")
+  rejected(scenario, hypotheses + "[1].name")
 })
