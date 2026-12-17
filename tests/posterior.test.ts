@@ -346,3 +346,47 @@ test("a failed observation update cannot partially change previous components", 
   assert.throws(() => updateMixture(prior, 2, 1e-308), /precision/)
   assert.deepEqual(prior, before)
 })
+
+test("positive log weights fail even inside the total normalization tolerance", () => {
+  const invalid = mixture([1 + 1e-12, 0, 1])
+  assert.throws(() => beliefMean(invalid), /H0.*nonpositive/)
+  assert.throws(() => beliefVariance(invalid), /H0.*nonpositive/)
+  assert.throws(() => updateMixture(invalid, 0, 1), /H0.*nonpositive/)
+  assert.throws(() => createBeliefSampler(() => assert.fail())(invalid), /H0.*nonpositive/)
+})
+
+test("inactive hypotheses update for diagnostics and a failed update is atomic", () => {
+  const next = updateMixture(mixture([1, 4, 0.01], [0, 4, 1]), 2, 1)
+  close(next.components[0].distribution.mean, 402 / 101)
+  close(next.components[0].distribution.variance, 1 / 101)
+  assert.deepEqual(next.components[1].distribution, { mean: 3, variance: 0.5 })
+  assert.equal(next.components[1].logWeight, -Infinity)
+  const prior = mixture([1, 4, 1], [0, 4, 1e-308])
+  const before = structuredClone(prior)
+  assert.throws(() => updateMixture(prior, 2, 1e-308), /H1.*precision/)
+  assert.deepEqual(prior, before)
+})
+
+test("convex fallback rescales distinct near-maximum fields despite rounded weight overflow", () => {
+  const max = Number.MAX_VALUE
+  const rows = Array.from({ length: 8 }, (_, i): [number, number, number] =>
+    [1 / 8, i ? max : max * (1 - Number.EPSILON), max])
+  const prior = mixture(...rows, [0, -max, 1])
+  assert.equal(rows.reduce((s, [w, x]) => s + Math.exp(Math.log(w)) * x, 0), Infinity)
+  close(beliefMean(prior), max)
+  const variances = mixture(...rows.map(([w, x]): [number, number, number] => [w, 0, x]))
+  close(beliefVariance(variances), max)
+})
+
+test("signed log products and distributed pair scaling retain representable results", () => {
+  const rare: MixtureBelief = { kind: "mixture", components: [
+    { hypothesisId: "small", logWeight: -400 * Math.LN10, distribution: { mean: -1e300, variance: 1 } },
+    { hypothesisId: "large", logWeight: 0, distribution: { mean: 0, variance: 1 } },
+  ] }
+  close(beliefMean(rare), -1e-100)
+  const extreme = { ...rare, components: rare.components.map((c, i) => ({
+    ...c, distribution: { mean: i ? 1e308 : -1e308, variance: 1 },
+  })) }
+  close(beliefVariance(extreme), 4e216)
+  close(beliefVariance(mixture([1e-200, 1e200, 1], [1, 0, 1])), 1e200)
+})

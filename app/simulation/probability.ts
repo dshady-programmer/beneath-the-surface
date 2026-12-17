@@ -1,7 +1,7 @@
 import { WEIGHT_SUM_TOLERANCE } from "./constants.ts"
 import type { RandomSource } from "./types.ts"
 
-function uniform(random: RandomSource): number {
+export function uniform(random: RandomSource): number {
   const draw = random()
   if (!Number.isFinite(draw) || draw < 0 || draw >= 1) {
     throw new RangeError("Uniform draw must be finite and in [0, 1).")
@@ -148,4 +148,20 @@ export function normalizeLogWeights(values: readonly number[]): number[] {
     if (!Number.isFinite(normalized)) throw new RangeError("Log weight difference exceeded numeric range.")
     return normalized
   })
+}
+
+/** Neumaier compensated sum. Add the residual lost in each rounded addition
+ * to a separate correction, using the operand of larger magnitude first.
+ * Callers decide whether a nonfinite result warrants rescaling or an error.
+ */
+export function compensatedSum(terms: readonly number[]): number {
+  let total = 0
+  let correction = 0
+  for (const term of terms) {
+    const next = total + term
+    correction += Math.abs(total) >= Math.abs(term)
+      ? (total - next) + term : (term - next) + total
+    total = next
+  }
+  return total + correction
 }

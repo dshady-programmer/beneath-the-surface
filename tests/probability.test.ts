@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
-  createNormalSampler, logSumExp, normalizeLogWeights, normalLogPdf, normalPdf,
+  compensatedSum, createNormalSampler, logSumExp, normalizeLogWeights, normalLogPdf, normalPdf,
   sampleCategorical, standardNormalCdf,
 } from "../app/simulation/probability.ts"
 import { createRandomSource, deriveRandomState } from "../app/simulation/random.ts"
@@ -175,4 +175,21 @@ test("simulated categorical proportions stay within six binomial standard errors
   for (let i = 0; i < count; i++) counts[sampleCategorical(weights, random)]++
   t.diagnostic(JSON.stringify(counts))
   weights.forEach((p, i) => close(counts[i] / count, p, 6 * Math.sqrt(p * (1 - p) / count)))
+})
+
+test("Neumaier residuals preserve small terms through cancellation in either order", () => {
+  assert.equal(compensatedSum([1e16, 1, 1]), 1e16 + 2)
+  assert.equal(compensatedSum([1e16, 1e-16]), 1e16)
+  assert.equal(compensatedSum([1e16, 1e-16, -1e16]), 1e-16)
+  assert.equal(compensatedSum([1e-16, -1e16, 1e16]), 1e-16)
+})
+
+test("simulated Normal empirical CDF at one SD agrees with Phi(1)", t => {
+  // Each indicator X < 4.5 is Bernoulli for N(4,0.25). Use a fresh fixed key.
+  const sample = createNormalSampler(source("test-normal-cdf"))
+  const expected = 0.84134474606854
+  let below = 0
+  for (let i = 0; i < count; i++) if (sample(4, 0.25) < 4.5) below++
+  t.diagnostic("Normal CDF " + below / count)
+  close(below / count, expected, 6 * Math.sqrt(expected * (1 - expected) / count))
 })

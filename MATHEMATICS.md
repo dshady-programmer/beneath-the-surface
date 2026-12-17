@@ -50,6 +50,19 @@ The smaller contribution has gain at most one half. For grades of the same sign 
 
 Check finite grades, positive finite variances and representable precision before updating. Reject an overflowing precision sum or unusable posterior. Rounding may leave variance unchanged for negligible new precision. Strong cancellation can still reduce the relative accuracy of near-zero means. One step consumes one aggregate observation with the configured operation-level variance.
 
+#### Arithmetic worked examples
+
+In posterior.ts, updateNormal keeps each grade paired with its own variance. Factor $1/s$ from both the numerator and denominator. Since $1/l=(1/s)r$, the sum of precisions is $(1/s)(1+r)$ and the weighted numerator is $(1/s)(a+rb)$. Thus $0<r\le1$ and $r/(1+r)\le1/2$ in real arithmetic. The following cases explain the two branches and the scaling safeguard.
+
+| Inputs | Potential failure | Calculation used |
+| --- | --- | --- |
+| $\mu=x=10^{300}$, $V=\sigma^2=10^{-200}$ | $\mu/V=10^{500}$ overflows | Equal grades give zero correction, retaining $10^{300}$ |
+| $a=b=10^{308}, r=1$ | $a+rb=2\times10^{308}$ overflows | Same signs give $a+r(b-a)/(1+r)=10^{308}$ |
+| $a=10^{308}, b=-10^{308}, r=1$ | $b-a$ overflows | Opposite signs give $(a+rb)/(1+r)=0$ |
+| $\mu=V=10^{200},x=0,\sigma^2=1$ | $V/(V+1)$ rounds to one and the prior contribution disappears in the usual increment | Anchor at $x=0$, so $r\mu=1$ and the result is approximately 1 |
+
+In the $10^{-400}$ ratio example above, $1+r$ rounds to one. That rounding is harmless at this scale when $a=0$, while rounding $ry$ to zero would lose the entire answer. Even a nonzero represented $r$ can be too small to change one. The precision guard deliberately rejects an infinite precision sum even if the ratio form could return a finite positive variance. This conservative input domain is shared with validation. Tests in posterior.test.ts use an independent batch formula in ordinary ranges and hand-calculated values at extreme scales.
+
 ## 3. Hierarchical prior and marginal likelihood
 H ~ Categorical(w_01,…,w_0K), θ | H=j ~ N(μ_0j,V_0j). We interpret H as a latent prior reliability hypothesis, not a physical change in geology. Shared μ_0j by default; different V_0j. Weights sum to 1. The marginal prior is a density mixture, not a weighted sum of independent normal draws.
 
@@ -119,6 +132,23 @@ Subtract the largest active log likelihood from all active log likelihoods befor
 
 A finite log weight below the ordinary exponential range can recover. For equal prior masses on $N(0,0.01)$ and $N(0,1)$ and unit noise, the first grade 100 drives the narrow component's ordinary probability below representable range. After a second grade of $-100$, the sample mean is zero and the batch odds for that component become $\sqrt{1.5/0.51}$. Dropping it at the first step would make recovery impossible.
 
+#### Why there are two shifts
+
+Here $L_j$ denotes a **log** density, the logarithm of the likelihood in the unlogged formula above. First, normalLogPdf evaluates it directly to avoid initial density underflow. Second, updateMixture centers the active likelihoods at $c=\max_{w_j>0} L_j$. Multiplying both numerator and denominator by the same $e^{-c}$ gives
+
+$$w'_j=\frac{w_j e^{L_j}e^{-c}}{\sum_k w_k e^{L_k}e^{-c}}
+=\frac{w_j e^{L_j-c}}{\sum_k w_k e^{L_k-c}}.$$
+
+The code subtracts $c$ without forming $e^{-c}$. For prior weights 0.8 and 0.2 and equal log likelihoods $-10^{20}$, both uncentered additions round to the same number. Normalizing them would yield 0.5 each. Centering leaves the original odds intact. It cannot restore differences lost during evaluation of the log densities themselves.
+
+Third, normalizeLogWeights shifts the combined $a_j=\log w_j+(L_j-c)$ by their own maximum $m$, using $(a_j-m)-\log\sum_k e^{a_k-m}$. Finally, log1p preserves small contributions beside one as described above. The two maxima apply to different quantities. Individual stored log weights must be nonpositive even if a small positive value would pass the aggregate normalization tolerance. A malformed belief raises an error without changing any weight. Scenario validation still rejects overflow of the predictive variance sum. The density rescaling fallback is available for direct mathematical calls only.
+
+#### Inactive hypotheses
+
+An exact zero is excluded from active evidence, moment contributions and selection. A conditional distribution on an event of probability zero is not uniquely specified by the joint measure. Peter chose to keep updating the separately supplied Normal parameters for teaching and diagnostic continuity. With centres 4, variances 0.01 and 1, weights 1 and 0, grade 2 and noise variance 1, the updated centres are $402/101\approx3.980198$ and 3. The variances are $1/101\approx0.00990099$ and 0.5. Weights remain 1 and 0. The hypothesis ID still resolves the inactive display label.
+
+Even an inactive update must succeed. For example, two variances of $10^{-308}$ can overflow the precision sum. The error identifies the hypothesis, and applyExtraction adds the block ID. No partial snapshot is returned. The inactive and recovery cases in posterior.test.ts distinguish deliberate zero mass from a finite log weight such as $-900$ whose exponential rounds to zero. With equal predictive variances 2, centres 60 and 0 and grade 60, a log-likelihood advantage of $60^2/4=900$ restores equal odds in that example.
+
 ## 5. Mixture moments: derivations
 Tower property E[X]=E[E[X|Y]]. Conditional version E[X|Z]=E[E[X|Y,Z]|Z]; the outer weights must be conditional on Z. In discrete form, fixing Z=z: sum_y sum_x x P(X=x|Y=y,Z=z)P(Y=y|Z=z) = sum_x x P(X=x|Z=z). Continuous version uses densities/integrals.
 
@@ -134,7 +164,16 @@ Example 0.9 N(4,.01)+0.1 N(4,1): mean 4, variance .109. Not N(4,.109); that is o
 
 ### Computing moments at very different scales
 
-Use total variance with the equivalent pairwise expression for its between-component term. For two independent component indices $J,K$ with probabilities $w$, expanding the square gives $E[(\mu_J-\mu_K)^2]=2\operatorname{Var}(\mu_J)$. The diagonal terms vanish and each unordered pair occurs twice. Therefore
+For a fixed index $j$, $\mu_j=E[X\mid H=j]$ is a constant. The random variable $\mu_H=E[X\mid H]$ takes those constants with probabilities $w_j$, hence $E[\mu_H]=m$. All probabilities here are conditional on the current evidence. Let $J,K$ be independent categorical draws with this same distribution, $A=\mu_J$ and $B=\mu_K$. Identical distributions imply $E[A]=E[B]=m$ and $E[A^2]=E[B^2]$. Independence gives $E[AB]=m^2$. Consequently
+
+$$E[(A-B)^2]=E[A^2]+E[B^2]-2E[AB]=2(E[A^2]-m^2)=2\operatorname{Var}(A).$$
+$$\operatorname{Var}(\mu_H)=\sum_jw_j(\mu_j-m)^2
+=\frac12\sum_j\sum_k w_jw_k(\mu_j-\mu_k)^2
+=\sum_{j<k}w_jw_k(\mu_j-\mu_k)^2.$$
+
+The diagonal vanishes, and each off-diagonal difference occurs twice. For the 0.7/0.3 example $E[A^2]=E[B^2]=0.7(16)+0.3(6.25)=13.075$. The independent draws can have different values. The mean is 3.55, within-component variance $0.7(0.01)+0.3(0.5)=0.157$ and between-component variance $0.7(0.3)(4-2.5)^2=0.4725$, giving 0.6295. For equal centres 4 the between term vanishes, so $0.9(0.01)+0.1(1)=0.109$.
+
+The implementation therefore uses
 
 $$V_{\rm mix}=\sum_j w_j V_j+\sum_{j<k}\left(\sqrt{w_jw_k}(\mu_j-\mu_k)\right)^2.$$
 
@@ -142,10 +181,61 @@ This avoids subtracting large raw second moments or rounding the centre before m
 
 Form the pair's log scale as half of each log weight added together. Apply the scale before squaring and, when necessary, before subtracting opposite signed means. Skip exact zeros. For subnormal probability factors evaluate the magnitude in log space so a large grade can still contribute. Sum with compensation for rounding, preserve exact common values and rescale convex averages near overflow. These measures cannot recover terms outside binary64 range. Nonfinite variance results raise errors. Moment and sampling operations never change the stored log weights.
 
+For the $10^{16}$ example above, rounding the midpoint to the lower endpoint gives $(0^2+2^2)/2=2$ instead of the true between-component variance 1. The pairwise result is $0.5(0.5)2^2=1$, giving total variance 3 when each component variance is 2. This costs $O(K^2)$ versus $O(K)$ for the central form. The choice is provisional pending engine benchmarks. Strategy decisions do not compute mixture variance.
+
+#### Signed products and the order of operations
+
+For nonzero differences and positive masses, an alternative mathematical expression is $B_{jk}=\exp(\log w_j+\log w_k+2\log|\mu_j-\mu_k|)$. Real logarithms require positive arguments and $\log(x^2)=2\log|x|$ for $x\ne0$. The square removes sign. A weighted mean must retain it.
+
+The executed path in beliefVariance forms $\log\alpha=(\log w_j)/2+(\log w_k)/2$, where $\alpha=\sqrt{w_jw_k}$. Halving before addition avoids unnecessary overflow of negative logs. If $a-b$ is finite, scale that difference. Otherwise distribute the scale and subtract $\alpha a-\alpha b$. Then square the scaled difference. The internal weightedValue helper independently chooses how to multiply each finite value $v$ by the scale with log weight $h\le0$.
+
+- If $v=0$ or $h=-\infty$, return zero directly. The product has no contribution and no logarithm of zero is needed.
+- If $h<\log(2^{-1022})$, use $\operatorname{sign}(v)\exp(\log|v|+h)$. The sign comes from the grade. For positive variance this reduces to $\exp(\log V+h)$.
+- Otherwise use $v\exp(h)$. The scale is at most one and cannot magnify a finite input. A large or tiny value alone does not trigger logarithmic conversion.
+
+checkMixture guards these contracts before computing moments. The normal range of binary64 starts at $2^{-1022}\approx2.225\times10^{-308}$ in magnitude. Subnormals extend to $2^{-1074}\approx4.941\times10^{-324}$ with fewer significant bits. Monotonicity of log gives the threshold $-1022\log 2\approx-708.3964$. For example $e^{-744}\approx7.672\times10^{-324}$ rounds to about $9.881\times10^{-324}$. The product path switches before that loss of relative precision, while avoiding unnecessary logarithms in ordinary cases. Its speed has not been benchmarked.
+
+| Example | Numerical consequence |
+| --- | --- |
+| $\log w_j=-800$, $w_k\approx1$, difference $10^{200}$ | Direct evaluation gives zero times infinity. $\exp(-800+400\log 10)\approx3.668\times10^{52}$. The implementation uses log scale about $-400$ before squaring. |
+| $w_j=10^{-200}$, $w_k\approx1$, difference $10^{200}$ | Scale by $10^{-100}$ first to obtain $10^{100}$, whose square is $10^{200}$. |
+| $a=10^{308}, b=-10^{308},\alpha=10^{-200}$ | Subtracting first overflows. Scaled terms are $\pm10^{108}$ and the squared difference is about $4\times10^{216}$. |
+| $w=0.2$, values $5,-5,0$ | Contributions are $1,-1,0$. |
+| $w=10^{-400}, v=10^{300}$ | A finite stored log weight preserves $10^{-100}$ despite ordinary weight underflow. |
+| $v=10^{-320}, w=0.5$ | The product is subnormal. In contrast $10^{-300}10^{-100}$ rounds to zero even if the intermediate logarithms are finite. |
+
+A logarithm cannot restore information already lost to overflow or underflow before the helper receives it. The unrepresentable final result of an individual product may underflow. Stored log probabilities remain unchanged.
+
+#### Compensated summation and convex averages
+
+The shared compensatedSum in probability.ts uses Neumaier's method (see SOURCES.md). For running total $S$, incoming $x$ and rounded sum $T=\operatorname{fl}(S+x)$, the algebraic residual is $S+x-T$. Repeating the original sum would repeat its rounding. Use $(S-T)+x$ if $|S|\ge|x|$ and $(x-T)+S$ otherwise. The larger magnitude determines which operand dominates the rounding, regardless of sign. Accumulate this residual in $C$, replace $S$ by $T$ and finally return $S+C$.
+
+| Input sequence | Running $(S,C)$ after each addition | Returned value |
+| --- | --- | --- |
+| $10^{16},1,1$ | $(10^{16},0)$, $(10^{16},1)$, $(10^{16},2)$ | $10^{16}+2$, whereas ordinary addition loses both ones |
+| $10^{16},10^{-16}$ | $(10^{16},0)$, $(10^{16},10^{-16})$ | $10^{16}$ after final rounding |
+| $10^{16},10^{-16},-10^{16}$ | Same first two pairs, then $(0,10^{-16})$ | $10^{-16}$, whereas ordinary summation gives zero |
+
+The accumulator uses linear time and constant extra space, separate from arrays of terms. The correction and final addition still round. Extra arithmetic does not increase the precision of the returned number or guarantee protection against overflow.
+
+With nonnegative normalized weights, $A=\sum_jw_jx_j$ lies between the active extrema. This holds separately for the mean and within-component variance. Total variance includes spread between components and can exceed every component variance. For eight identical largest finite values, rounding $\exp(\log(1/8))$ can make the ordinary weighted sum overflow. weightedAverage filters exact zeros, returns identical active values directly (including all zeros), then tries compensated signed products. Only for a nonfinite result does it use $c=\max_j|x_j|$, $y_j=x_j/c$ and
+
+$$A=\left(\frac{\sum_j\mathrm{weightedValue}(y_j,\log w_j)}{\sum_j\exp(\log w_j)}\right)c.$$
+
+Division by the represented mass compensates for rounding around one. For example, values $(1,1.5,1.6)\times10^{308}$ and weights $(0.5,0.3,0.2)$ give $c=1.6\times10^{308}$, scaled values $(0.625,0.9375,1)$, average 0.79375 and restored value $1.27\times10^{308}$. This illustrates the arithmetic without requiring a fallback. Rescaling can lose tiny contributions. A nonfinite restored result raises an error. See posterior.test.ts for distinct near-maximum values that actually trigger the fallback and probability.test.ts for residuals of both signs.
+
 ## 6. Exact posterior sampling and strategies
 Sample H~Categorical(w_1,…,w_K) then θ~N(μ_H,V_H). Two components: Bernoulli(w_1); K components: categorical or one-trial multinomial. Do not average independent component draws or replace mixture with a normal unless explicitly testing an approximation. The density is exactly sum_j w_j φ_j by total probability. Sample via cumulative probabilities and a uniform RNG; normal draws e.g. Box–Muller with guarded nonzero uniform. Inject RNG for tests.
 
 At decision t, feasible blocks F_t have at least q tonnes left. Random chooses uniformly. Greedy chooses largest standard posterior mean. Standard TS independently draws θ_i from each feasible block's normal posterior, chooses largest. Hierarchical TS independently draws θ_i from each feasible block's mixture, chooses largest. Each maximum-based strategy breaks exact ties uniformly among maximizers using its own seeded stream. Independence relies on our separate block priors; shared hyperparameters would require joint posterior draws. Only chosen block gets an observation/update. Do not sample from predictive observation distribution to select; sample underlying mean θ. q is equal so maximizing sampled mean maximizes sampled expected immediate reward.
+
+### Decision inputs and random consumption
+
+In strategies.ts, projectStrategyInput uses the prepared block order and a one-to-one mapping of IDs to counts. It filters out $n_i=c_i$ and rejects inconsistent snapshots. Random sees only feasible IDs. Its separate Normal estimate is updated for diagnostics. Greedy and standard TS see fresh Normal snapshots, hierarchical TS fresh mixtures including hypothesis IDs and log weights. No label, capacity, count, observed stream, hidden grade or evaluation metric enters selection. IDs are stable across renames. The selector receives a temporary projection with no persistent identity. See strategies.test.ts for hidden-field injection and mutation tests.
+
+For $k$ feasible IDs, Random chooses index $\lfloor kU\rfloor$. Greedy maximizes the current Normal mean. Standard TS draws one underlying mean per feasible block. Hierarchical TS draws one component followed by one underlying mean for each feasible block. No observation noise is added. Equal tonnage makes maximizing sampled grade equivalent to maximizing sampled immediate expected reward. The maximum starts at negative infinity so negative grades remain eligible. For $k$ exact maximizers use the same equal-width intervals among those IDs only. There is no tie tolerance. These intervals are uniform in the ideal model with the finite-grid qualifications below.
+
+Each createStrategySelector closure owns a single strategy's decision stream and Normal spare for one campaign. A unique maximizer or a sole Random option consumes no selection uniform. Otherwise selection uses one uniform. Both TS rules still sample a sole feasible block and return the actual sampled means for every feasible ID. Random and Greedy produce no sampled means. An empty projection signals depletion. A direct attempt to select from it raises an error. The future campaign runner must check budget and depletion first.
 
 ### Reproducible random draws
 
@@ -178,10 +268,48 @@ R realised, M sum of true conditional expected rewards for actual choices, G pat
 
 Even when all remaining means are negative, the oracle must fill the same number of operations. For a prefix of length t, exchanging one allocation from a lower mean to an available higher mean increases expected reward by q times their difference, regardless of sign. This establishes the same descending order and nonnegative prefix pseudo-regret for signed scenarios.
 
+### Operational transitions and prefix optimality
+
+In environment.ts, readObservation takes a supplied, immutable per-block simulated stream of length $c_i$, including when $T<c_i$. It reads only the selected own array entry at the old count $n_i$. For $Q_i=250$ tonnes and $q=100$, two operations leave 50 unextractable tonnes. A grade of $-1$ g/t gives signed reward $-100$ in grade-times-tonnage units. applyExtraction validates the chosen state, computes $qx$, conditions its belief exactly once on $x$ with the known operation-level variance and returns a new block with count $n_i+1$. Residual quantities are derived. extractBlock composes lookup and update. Failure leaves the previous block and stream unchanged. No stream builder or cumulative campaign transition is part of this primitive.
+
+For $C=\sum_i c_i$ and $0\le t\le\min(T,C)$, oracle.ts maximizes $q\sum_i a_i\theta_i^*$ subject to integer $0\le a_i\le c_i$ and $\sum_i a_i=t$. Each exchange from lower grade $j$ into spare higher-grade capacity $i$ changes the objective by $q(\theta_i^*-\theta_j^*)\ge0$. Repeating exchanges fills the descending list. Equal-grade exchanges have zero cost, so configuration order breaks oracle ties deterministically. This argument assumes fixed positive tonnage, fixed operation count and no costs, sequence restrictions or voluntary stopping. Truth is used only for evaluation here. Realized $R_t$ uses observations. Expected $M(t)$ uses the actual counts and true means. Neither Thompson draws nor observation noise enter $O(t)$ or $M(t)$.
+
+For the worked case, $100(80\cdot5+20\cdot4)=48000$ g and $100(30\cdot4+60\cdot5+10\cdot2)=44000$ g. The matched prefix gap is 4000 g. For two one-operation blocks with grades 5 and 2 and $q=1$, taking the second first gives $G(1)=5-2=3$. At $t=2$ both allocations yield 7 and $G(2)=0$. The zero prefix has $O=M=G=0$.
+
+#### Subtract allocations before rounding totals
+
+Let $d_i=a_i-n_i(t)$. Equal counts imply $\sum_i d_i=0$. Pair positive deficits with negative excesses in sorted grade order. For each matched quantity $k$ the loss is $kq(\theta_i^*-\theta_j^*)$. Summing gives $q\sum_i d_i\theta_i^*=O(t)-M(t)$. All pairs have nonnegative gains. Matching advances through the list in linear time after the initial sort. There is no flooring of negative regret. A reversed exchange, nonfinite reward or nonfinite accumulated loss raises an error.
+
+Compensated sums compute both reported totals and the exchange losses. For $q=1$, a shared contribution of $10^{16}$ can make a remaining 1 versus 0 disappear in rounded totals. The exchange still reports regret 1. Conversely $6(0.3)$ can round below $1(0.3)+5(0.3)$ for tied grades, where the exchange loss is exactly zero. As a separate diagnostic, if the difference of the reported totals is below $-8B\epsilon D$, evaluation fails. Here $B$ counts blocks, $\epsilon=2^{-52}$ and $D$ is the largest absolute block contribution in either allocation before cancellation. The factor eight is a conservative rounding allowance for products and sums, not a formal error bound. It never changes the returned loss. Tests in oracle.test.ts also compare all allocations at each prefix against brute force for signed, tied and zero grades.
+
 ## 8. Evaluation
 
 Within a simulation the environment generates exactly c_i independent observations per block. Each campaign reads index n_i before incrementing its own extraction count. Thus two strategies taking their third extraction from block i see the same observation even at different global operation numbers. The statistical model assumes independent replications. The implementation uses separately keyed pseudorandom streams. For a paired comparison use one difference per simulation and estimate its standard error from the sample SD of those differences divided by the square root of the replication count.
 Per-block estimation error m_i−θ_i* (signed), abs error; overall RMSE sqrt(sum errors² / block count) with equal block weights, include unobserved blocks. Plot posterior SD sqrt(V) or variance with units; distinguish mixture variance from observation variance. Track allocations, decision order, posterior weights and sampled estimates. Random updates its own Normal belief for diagnostics only. For independent campaign outputs Y_r, report mean, sample SD (R>1), MC SE = SD/√R. Paired algorithm differences use same formula on paired differences. Use empirical quantiles for variability if useful; interval on mean is not interval of individual outcomes. No claims from one lucky run. See PROJECT_SPEC for preregistered prediction and reserved-seed protocol.
+
+### Distributional checks and theoretical tolerances
+
+Peter's fourth-moment reasoning concerns the population used to test a sampler. The fourth derivative of a moment generating function at zero gives the raw $E[X^4]$ where differentiation is justified. Here we need the central $\mu_4=E[(X-m)^4]$. For standard Normal $Z$, symmetry gives $E[Z]=E[Z^3]=0$ and $E[Z^2]=1$. An independent route uses $Y=Z^2$, a chi-square variable with one degree of freedom, equivalently Gamma with shape and rate $1/2$. The Gamma mean and variance are shape/rate and shape/rate squared, hence 1 and 2. Thus $E[Z^4]=E[Y^2]=2+1^2=3$.
+
+Given $H=j$, let $d_j=\mu_j-m$ be fixed. Expanding the fourth power for $X_j=\mu_j+\sqrt{V_j}Z$ gives
+
+$$E[(X_j-m)^4]=d_j^4+4d_j^3\sqrt{V_j}E[Z]+6d_j^2V_jE[Z^2]+4d_jV_j^{3/2}E[Z^3]+V_j^2E[Z^4].$$
+
+The odd terms vanish. Averaging over the random index with total expectation gives
+
+$$\mu_4=\sum_jw_j(d_j^4+6d_j^2V_j+3V_j^2).$$
+
+For iid samples with a finite fourth moment, $n\ge2$ and unbiased $S^2=\sum_i(X_i-\bar X)^2/(n-1)$, the general sample variance formula (Siegrist, see SOURCES.md) gives
+
+$$SE(S^2)=\sqrt{\frac{\mu_4-\frac{n-3}{n-1}V_{\rm mix}^2}{n}}.$$
+
+Use population moments here. For one Normal, $d=0$, $\mu_4=3V^2$ and $[3-(n-3)/(n-1)]/n=2/(n-1)$, giving $V\sqrt{2/(n-1)}$. Rigorous general variance, chi-square, central limit theorem, MGF and calculus proofs remain future study topics.
+
+For the 0.7/0.3 mixture, $m=3.55$, $V_{\rm mix}=0.6295$, $\mu_4=1.61932125$. The fixed development test in posterior.test.ts uses 100,000 simulated draws. Its mean 3.55071818 differs by about 0.00071818, within $6\sqrt{V_{\rm mix}/n}\approx0.015054$. Its variance 0.63168159 differs by 0.00218159, within $6(0.00349723)\approx0.0209834$.
+
+Matching two moments could miss replacement by one Normal. For a third check use $p=P(X<3)=0.7\Phi(-10)+0.3\Phi(0.5/\sqrt{0.5})\approx0.22807498$. Each indicator is Bernoulli, so the empirical proportion is unbiased under the iid model, with $SE=\sqrt{p(1-p)/n}$. The observed 0.22748 differs by 0.00059498, within about 0.00796. The extra standalone check in probability.test.ts uses $N(4,0.25)$ at 4.5, so $p=\Phi(1)\approx0.84134475$. Its observed 0.84399 is within 0.006933. These are simulated regression results using development seed 20261216. One CDF point cannot establish the distribution. Deterministic CDF approximation tests separately allow absolute error $7.51\times10^{-8}$.
+
+For fixed populations, these standard errors shrink approximately as $n^{-1/2}$. Six SE reduces spurious failures relative to two or three at the cost of sensitivity to smaller deviations. This is a regression convention, with no assigned confidence level. Raw vectors, structural IDs, integer capacities and intentional negative infinity comparisons are exact. Ordinary posterior comparisons use relative tolerance $2\times10^{-13}$, the worked tiny posterior $2\times10^{-12}$, and extreme recovery up to $5\times10^{-12}$ to allow accumulated floating-point errors. Zero would pass an absolute tolerance of $10^{-10}$ for $1.72\times10^{-41}$ despite 100% relative error. Near a theoretical zero use a justified absolute or mixed tolerance because relative error at zero is undefined. The separate $10^{-10}$ weight-total tolerance addresses input rounding only.
 
 ## 9. Validation cases
 - PDF at mean, categorical endpoints/zero weights, reproducible draws; statistical sampling checks with fixed seed and sensible tolerance.

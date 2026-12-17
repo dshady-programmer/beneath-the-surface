@@ -52,7 +52,7 @@ export function prepareScenario(scenario: Scenario, settings: ExperimentSettings
 }
 
 /** Reject mismatched snapshots instead of reporting another block's reserves. */
-type ExtractionProgress = Pick<BlockState, "id" | "extractionCount">
+export type ExtractionProgress = Pick<BlockState, "id" | "extractionCount">
 
 export function remainingOperations(block: PreparedBlock, progress: ExtractionProgress): number {
   const { id, extractionCount } = progress
@@ -73,4 +73,24 @@ export function remainingReserveTonnes(config: PreparedConfig, progress: Extract
   if (!block) throw new RangeError("Unknown block ID.")
   remainingOperations(block, progress)
   return block.reserveTonnes - progress.extractionCount * config.tonnesPerOperation
+}
+
+/** Match a complete allocation or campaign snapshot by ID in configuration order.
+ * Validate even depleted counts. The caller projects permitted fields before
+ * handing data to a strategy. Evaluation needs only IDs and counts.
+ */
+export function orderedProgress<T extends ExtractionProgress>(
+  config: PreparedConfig, states: readonly T[],
+): T[] {
+  const byId = new Map(states.map(state => [state.id, state]))
+  if (byId.size !== states.length || states.length !== config.blocks.length) {
+    throw new RangeError("Expected one unique state per configured block.")
+  }
+  return config.blocks.map(block => {
+    const state = byId.get(block.id)
+    if (!state || !block.id.trim()) throw new RangeError("Missing or duplicate block ID " + block.id)
+    byId.delete(block.id)
+    remainingOperations(block, state)
+    return state
+  })
 }
