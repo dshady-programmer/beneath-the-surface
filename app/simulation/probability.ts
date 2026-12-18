@@ -154,14 +154,15 @@ export function normalizeLogWeights(values: readonly number[]): number[] {
  * to a separate correction, using the operand of larger magnitude first.
  * Callers decide whether a nonfinite result warrants rescaling or an error.
  */
+export function addCompensated(total: number, correction: number, term: number) {
+  const next = total + term
+  const residual = Math.abs(total) >= Math.abs(term)
+    ? (total - next) + term : (term - next) + total
+  return { total: next, correction: correction + residual }
+}
+
 export function compensatedSum(terms: readonly number[]): number {
-  let total = 0
-  let correction = 0
-  for (const term of terms) {
-    const next = total + term
-    correction += Math.abs(total) >= Math.abs(term)
-      ? (total - next) + term : (term - next) + total
-    total = next
-  }
-  return total + correction
+  let accumulator = { total: 0, correction: 0 }
+  for (const term of terms) accumulator = addCompensated(accumulator.total, accumulator.correction, term)
+  return accumulator.total + accumulator.correction
 }

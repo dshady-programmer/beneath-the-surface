@@ -93,7 +93,7 @@ export type StrategyId = "random" | "greedy" | "standardTS" | "hierarchicalTS"
 export type DecisionBlock<B extends Belief> =
   Pick<BlockState<B>, "id" | "currentMeanGradeBelief">
 
-/** Later decisions require fresh nested projections of feasible blocks only. */
+/** Decisions require fresh nested projections of feasible blocks only. */
 export type StrategyInput =
   | { readonly strategyId: "random"; readonly feasibleBlockIds: readonly BlockId[] }
   | { readonly strategyId: "greedy" | "standardTS"
@@ -147,7 +147,7 @@ export interface EvaluationRecord extends OperationReference {
   readonly pseudoRegret: number
 }
 
-/** Future engine returns these together to keep both histories aligned. */
+/** Campaign execution returns these together to keep both histories aligned. */
 export interface OperationTransition {
   readonly state: CampaignState
   readonly operation: OperationRecord

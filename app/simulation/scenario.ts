@@ -10,6 +10,19 @@ export type PreparationResult = ValidationResult & (
       readonly truth: EnvironmentTruth; readonly settings: ExperimentSettings }
 )
 
+export type PreparedScenario = Extract<PreparationResult, { valid: true }>
+
+/** Freeze freshly constructed, engine-owned trees, never caller-owned inputs.
+ * Already published branches are immutable and shared by successive snapshots.
+ */
+export function freezeSnapshot<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeSnapshot(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
 /** Snapshot only approved fields. A type annotation alone would leave extra
  * properties (including hidden data) on the original nested objects.
  * Only the environment and evaluation side should receive the truth snapshot.

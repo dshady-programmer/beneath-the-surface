@@ -101,13 +101,7 @@ export function createOracle(config: PreparedConfig, truth: EnvironmentTruth) {
       }
     }
     const pseudoRegret = finiteReward(compensatedSum(losses))
-    // Independent sanity check against subtraction, scaled by absolute rewards
-    // before cancellation. A larger negative discrepancy signals a broken oracle.
-    const scale = Math.max(...ranked.map((b, i) => Math.max(actual[i], optimal[i]) * q * Math.abs(b.grade)))
-    const tolerance = 8 * ranked.length * Number.EPSILON * scale
-    if (oracleExpectedReward - expectedAllocationReward < -tolerance) {
-      throw new RangeError("Oracle reward below actual expected reward beyond rounding error.")
-    }
+    if (differences.some(count => count !== 0)) throw new RangeError("Unmatched allocation difference.")
     return { oracleExpectedReward, expectedAllocationReward, pseudoRegret }
   }
 

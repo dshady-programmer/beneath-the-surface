@@ -1,6 +1,7 @@
 import { DEFAULT_MASTER_SEED, MAX_MASTER_SEED, MIN_MASTER_SEED } from "./constants.ts"
 import type { BlockId, RandomSource, StrategyId } from "./types.ts"
 
+export const STREAM_KEY_VERSION = 1
 export type RandomState = readonly [number, number, number, number]
 export type StreamKey = { readonly replicationIndex: number } & (
   | { readonly purpose: "observation"; readonly id: BlockId }
@@ -83,7 +84,7 @@ export function deriveRandomState(key: StreamKey, masterSeed = DEFAULT_MASTER_SE
   if ((purpose !== "strategy" && purpose !== "observation") || typeof id !== "string" || !id.trim()) {
     throw new RangeError("A stream needs a known purpose and nonempty ID.")
   }
-  const tuple = JSON.stringify([1, masterSeed, replicationIndex, purpose, id])
+  const tuple = JSON.stringify([STREAM_KEY_VERSION, masterSeed, replicationIndex, purpose, id])
   return nonzeroState(murmurHash3x86_128(new TextEncoder().encode(tuple)))
 }
 

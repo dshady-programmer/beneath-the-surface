@@ -129,3 +129,11 @@ test("regret is nonnegative even when a tied optimal grouping rounds lower", () 
   assert.ok(result.oracleExpectedReward < result.expectedAllocationReward)
   assert.equal(result.pseudoRegret, 0)
 })
+
+test("one excess block covers two deficits at their respective grade differences", () => {
+  const { config, truth } = fixture([["A", 4000, 5], ["B", 3000, 4], ["C", 2000, 2]], 100, 70)
+  const oracle = createOracle(config, truth)
+  assert.deepEqual(oracle.optimalPrefix(70).allocation, { A: 40, B: 30, C: 0 })
+  // Five exchanges at a grade gap of 3 and fifteen at a gap of 2.
+  assert.equal(oracle.evaluatePrefix(70, states(config, [35, 15, 20])).pseudoRegret, 4500)
+})

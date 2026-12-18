@@ -1,3 +1,6 @@
+import { createNormalSampler } from "./probability.ts"
+import { createRandomSource, deriveRandomState } from "./random.ts"
+import type { PreparedScenario } from "./scenario.ts"
 import { updateBelief } from "./posterior.ts"
 import { isExtractable, remainingOperations, remainingReserveTonnes } from "./scenario.ts"
 import type { ExtractionProgress } from "./scenario.ts"
@@ -44,7 +47,7 @@ export function realizedReward(tonnesPerOperation: number, observedMeanGrade: nu
 }
 
 /** The state ID identifies the selected block. This transition owns the single
- * posterior update, including Random's diagnostic update. The future campaign
+ * posterior update, including Random's diagnostic update. The campaign
  * runner installs the returned block and must never condition on this grade again.
  */
 export function applyExtraction(config: PreparedConfig, previous: BlockState, observedMeanGrade: number) {
@@ -71,4 +74,67 @@ export function applyExtraction(config: PreparedConfig, previous: BlockState, ob
 /** Read before incrementing. The environment and old snapshot remain untouched. */
 export function extractBlock(config: PreparedConfig, environment: ObservationAccess, previous: BlockState) {
   return applyExtraction(config, previous, readObservation(config, environment, previous))
+}
+
+/** References are scoped to one run. Only the numeric index enters the stream key. */
+export function simulationIdFor(replicationIndex: number): string {
+  return JSON.stringify(["simulation", replicationIndex])
+}
+
+/** Consume at most a requested number of simulated grades per call. Until
+ * every full-capacity stream is ready only progress is visible. The input
+ * is the validated snapshot from prepareScenario, never raw form values.
+ */
+export function createEnvironmentBuilder(prepared: PreparedScenario, replicationIndex: number) {
+  const { config, truth, settings } = prepared
+  if (!Number.isSafeInteger(replicationIndex) || replicationIndex < 0 || replicationIndex >= settings.replications) {
+    throw new RangeError("Replication index outside experiment.")
+  }
+  const trueMeanByBlock = Object.freeze({ ...truth.trueMeanByBlock })
+  const blocks = config.blocks.map(({ id, extractionCapacity, observationVariance }) => ({
+    id, extractionCapacity, observationVariance,
+    sample: createNormalSampler(createRandomSource(deriveRandomState({
+      purpose: "observation", replicationIndex, id,
+    }, settings.seed))),
+    grades: [] as number[],
+  }))
+  let cursor = 0
+  let generated = 0
+  let failed = false
+  let environment: SimulationEnvironment | undefined
+
+  function advance(limit: number) {
+    if (failed) throw new Error("Environment generation failed. Recreate from the seed.")
+    if (!Number.isSafeInteger(limit) || limit <= 0) throw new RangeError("Expected a positive generation limit.")
+    let consumed = 0
+    while (cursor < blocks.length) {
+      const block = blocks[cursor]
+      if (block.grades.length === block.extractionCapacity) {
+        Object.freeze(block.grades)
+        cursor++
+        continue
+      }
+      if (consumed === limit) break
+      try {
+        const grade = block.sample(trueMeanByBlock[block.id], block.observationVariance)
+        if (!Number.isFinite(grade)) throw new RangeError("Nonfinite simulated observation.")
+        block.grades.push(grade)
+      } catch (cause) {
+        failed = true
+        throw new Error("Replication " + replicationIndex + ", block " + block.id +
+          ", observation index " + block.grades.length + " failed.", { cause })
+      }
+      generated++
+      consumed++
+    }
+    if (!environment && cursor === blocks.length) {
+      environment = Object.freeze({
+        simulationId: simulationIdFor(replicationIndex),
+        truth: Object.freeze({ trueMeanByBlock }),
+        observationsByBlock: Object.freeze(Object.fromEntries(blocks.map(b => [b.id, b.grades]))),
+      })
+    }
+    return { generated, consumed, environment }
+  }
+  return { advance }
 }

@@ -33,9 +33,9 @@ Illustrative scenarios (not observed field data):
 
 ## Approved architecture and validation
 
-Peter's MILESTONE_4_REVIEW.md takes precedence over earlier reviews, subject to the course requirements. A simulation is one replication. Each simulation contains four campaigns, one per strategy. An operation is a single extraction within a campaign. Replication count and seed belong to experiment settings. Keep identity generation independent of sampling, with stable, unique block and hypothesis IDs assigned once at creation. Preserve hypothesis IDs through inference. Block and hypothesis names are editable, nonblank display labels and may repeat. Copy labels into public configuration only. Keep preset IDs fixed across loads and assign user-created IDs once independently of the experiment RNG. Resolve display names via ID. Renaming changes neither beliefs nor stream keys.
+Peter's MILESTONE_5_REVIEW.md takes precedence over earlier reviews, subject to the course requirements. A simulation is one replication. Each simulation contains four campaigns, one per strategy. An operation is a single extraction within a campaign. Replication count and seed belong to experiment settings. Keep identity generation independent of sampling, with stable, unique block and hypothesis IDs assigned once at creation. Preserve hypothesis IDs through inference. Block and hypothesis names are editable, nonblank display labels and may repeat. Copy labels into public configuration only. Keep preset IDs fixed across loads and assign user-created IDs once independently of the experiment RNG. Resolve display names via ID. Renaming changes neither beliefs nor stream keys.
 
-Prepare a fresh public configuration and separate hidden truth. A strategy will receive a further explicit projection of feasible IDs and, where appropriate, current beliefs. Never pass streams, evaluation or truth to strategies. The original prior remains fixed in configuration. At count zero the current belief is the prior. After each extraction retain the selected block's new posterior, including after depletion. Future updates use old component parameters for both predictive densities and posterior calculations. Maintain normalized natural-log weights.
+Prepare a fresh public configuration and separate hidden truth. A strategy receives a further explicit projection of feasible IDs and, where appropriate, current beliefs. Never pass streams, evaluation or truth to strategies. The original prior remains fixed in configuration. At count zero the current belief is the prior. After each extraction retain the selected block's new posterior, including after depletion. Future updates use old component parameters for both predictive densities and posterior calculations. Maintain normalized natural-log weights.
 
 Each transition will compute the next operation number once and link the decision and evaluation histories by operation ID, campaign ID and number. The observed mean grade describes the extracted material for that single operation. Keep immutable before/after snapshots for interactive inspection. Aggregate repeated runs using the outcomes needed for paired comparisons and planned plots.
 
@@ -47,7 +47,7 @@ Provisional maxima in app/simulation/constants.ts are 20 blocks, 10 hypotheses p
 - 4 S min(T,C) ≤ 2,000,000 extractions per experiment.
 - S C ≤ 10,000,000 generated observations per experiment (provisional until benchmarked with the engine).
 
-These counts approximate workload. Benchmark with different block and hypothesis counts before revising limits with Peter. Later, generate exactly c_i observations per block once per simulation, regardless of T. Each campaign reads index n_i before incrementing its own count. Run campaigns sequentially and simulations in responsive batches. Release streams after aggregation. Keep browser scheduling, progress and cancellation separate from the mathematical engine.
+These counts approximate workload. Benchmark with different block and hypothesis counts before revising limits with Peter. Generate exactly c_i observations per block once per simulation, regardless of T. Each campaign reads index n_i before incrementing its own count. Run campaigns sequentially and simulations in responsive batches. Release streams after aggregation. The engine tracks work and accepts cancellation between batches. Browser scheduling and rendering remain separate.
 
 ## Reproducibility and local checks
 
@@ -65,8 +65,43 @@ Belief sampling uses one reusable sampler per decision stream. Select one compon
 
 - strategies.ts provides projectStrategyInput(strategyId, config, states) and createStrategySelector(strategyId, random). Match unique IDs and counts and preserve configuration order. Random sees feasible IDs alone. Other rules see fresh nested copies of the matching beliefs. The selection closure is private to one strategy and replication. Reuse it for the campaign. Only TS returns a full feasible sample map. Exact maximum ties and Random use one uniform when there is more than one candidate. TS draws for every feasible block even when only one remains. An empty projection signals termination before selection.
 - environment.ts provides readObservation(config, environment, progress), realizedReward(q, grade), applyExtraction(config, previousBlock, grade) and extractBlock(config, environment, previousBlock). The selected state's ID identifies the chosen block. Pass the pre-extraction count. Lookup checks the selected own key, exact full stream length and current finite grade. applyExtraction handles the count, residual quantities, signed reward and one posterior update, including Random diagnostics. extractBlock combines lookup and transition. Discard a failed operation without changing prior state and surface its error.
-- oracle.ts provides createOracle(config, truth) for evaluation only. optimalPrefix(t) returns a fresh allocation and optimal expected reward. evaluatePrefix(t, progress) validates all counts, returns both expected totals and computes pseudo-regret from paired allocation differences. Tied true grades use configuration order. Signed extraction remains compulsory. See MATHEMATICS.md for rounding checks and the exchange proof.
-- Milestone 5 remains pending. Generate one full stream per block per simulation after validation, using the observation domain, stable block ID, master seed and zero-based replication index. Bind separate strategy-domain streams to stable strategy IDs. Record stream-key version 1, uniform version 2, master seed and stable scenario snapshot. Share immutable observation arrays across four independent campaign states. Stop on budget or depletion. Install the selected next block exactly once and return state, operation and evaluation together with the same one-based operation reference. Retain full single-run histories and only the required paired outcomes for repeats. Release streams after use, batch sequentially and leave progress and cancellation to later integration. No runner or scheduling is implemented here.
+- oracle.ts provides createOracle(config, truth) for evaluation only. optimalPrefix(t) returns a fresh allocation and optimal expected reward. evaluatePrefix(t, progress) validates all counts, returns both expected totals and computes pseudo-regret from paired allocation differences. Tied true grades use configuration order. Signed extraction remains compulsory. See MATHEMATICS.md for matched losses and the exchange proof.
+
+## Milestone 5 execution contracts
+
+### Preparation and identity
+
+Call `createExperiment(scenario, settings, executionOrder?)` in experiments.ts. Invalid inputs return the existing preparation errors before stream allocation. A valid result exposes warnings and a runner. It freezes fresh explicit fields, including normalized hypothesis weights, ordered configuration, separate hidden truth and settings. The optional order must be a permutation of the four strategies. Reports always use Random, Greedy, standard TS and hierarchical TS in that order.
+
+Metadata contains the prepared snapshot, zero-based indexing, strategy IDs and actual stream key and uniform versions (1 and 2). Structured JSON array IDs identify the replication, campaign (index plus strategy) and operation (also one-based number) within this experiment. Independent replays reuse reference values. Keep separate run objects when comparing runs. No timestamp, label or temporary projection ID seeds a source. Names can change independently. Order matters for shared decision draws. Assigning 4.2, 5.1, 3.8 to A,B,C selects B, while C,A,B selects A. Each observation stream is keyed by its own block ID.
+
+### State ownership
+
+- `createEnvironmentBuilder(prepared, index).advance(limit)` generates at most limit simulated operation averages. It exposes consumed and cumulative generation counts and withholds the environment until all capacities, including empty streams, are complete. One frozen environment and one read-only oracle serve all campaigns in that replication.
+- `createCampaign(prepared, environment, index, strategyId, oracle?, makeSelector?)` expects matching prepared inputs. The final arguments allow oracle reuse and selector testing. Each campaign owns its selector, derived source, Normal cache, priors and private compensated reward. No selector receives evaluation data. Prior snapshots and unchanged blocks remain readable.
+- Call `step(campaign.state.completedOperations)`. A stale count or reentrant call is rejected. Each successful step selects from the latest state, reads the pre-increment block index, installs the single extraction update and evaluates the new prefix before publishing a frozen state, operation and evaluation together. Reusing the initial state on stream [−1,0] would read −1 twice. Conditioning on the same evidence twice would also corrupt precision. MATHEMATICS.md works through both cases.
+- At L = min(T,C), step returns null without selecting again. Stop reasons are budget, reserves or both. The oracle uses matched deficits, exhausting every integer difference and summing nonnegative exchange losses. For q = 100, moving one hypothetical allocation from grade 4 to 5 adds 100 g. Split losses can involve several grades (4000 g and 4500 g examples in MATHEMATICS.md). Rounded total subtraction has no runtime veto. Future display may use up to 12 decimal places for rewards and regret. Keep native arithmetic throughout.
+
+### Progress, failure and retention
+
+`runner.advance(limit, runner.progress.work)` spends a positive safe integer budget on generated observations and complete campaign steps. Counters track generated, operations, totals and completed replications separately. Work tokens reject stale calls on the same runner. Bind callbacks to their runner instance. Pause by withholding calls. `runner.run()` finishes the same state machine synchronously. Final aggregation and freezing occur synchronously with the last batch. Work limits give no wall-clock guarantee.
+
+A failed operation publishes neither record and preserves the previous campaign state. The error includes available context and cause. Random draws may already be consumed. Failed execution is terminal and progress reflects returned work batches. `cancel()` between batches discards active execution and marks cancelled. Neither failure nor cancellation publishes a result. `runner.reset()` returns a new runner from the frozen snapshot with fresh sources, caches, accumulators and histories. Discard the old handle. No persisted state or log-weight serialization is introduced.
+
+For S = 1 retain initial and final states and all transitions. For repeats keep one active environment, paired scalar rows and per-ID counts, with details null. The engine releases full streams after each replication. For each strategy return mean prefix R, M and G including zero, final means, sample SD and estimated SE (null uncertainty for one replication), common length and mean block operations and tonnes. Use `compareStrategies(result, candidate, reference)` to summarize paired reward increases and regret reductions in grams. All final comparisons, intervals and locked seeds await review.
+
+### Development measurements
+
+Run `node tests/benchmark.ts` for simulated workloads with q = 100 and development seed 20261216. One Node v24.18.0 Windows x64 i5-6300U run used batches of 1000 units. Peak RSS is the cumulative process high-water mark in MiB. Times include preparation and summaries.
+
+| Blocks | Hypotheses each | Capacity each | T | S | Observations | Operations | Retained transitions / outcomes / prefix points | ms | Longest batch ms | Peak RSS |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|2|2|20|20|1|40|80|80 / 4 / 84|25.3|23.4|57.5|
+|5|3|200|100|30|30000|12000|0 / 120 / 404|539.6|47.1|69.3|
+|20|10|500|500|20|200000|40000|0 / 80 / 2004|2415.4|132.5|97.4|
+|10|3|10000|10|10|1000000|400|0 / 40 / 44|208.0|18.2|142.8|
+
+Capacity drives generation even for short campaigns. Repeated projections, sampling and evaluation scale with feasible blocks and hypotheses. Benchmark smaller batches in a browser before choosing scheduler settings. These development measurements do not establish browser performance or change workload limits.
 
 ## User journey
 Introduce decision problem → select preset or configure constraints and priors → record prediction, confidence (0–100%) and rationale before running → choose one simulation or repeated simulations → observe results and revisit prediction. Keep truth visible in configuration for learning but never pass it to strategies. Offer optional conceal/reveal in UI if approved; oracle outputs can reveal information, so label them.
@@ -99,7 +134,7 @@ Synthetic parameters are chosen for illustrative stress tests, not calibrated ge
 - Video guide: ~140 spoken words; 0–15s question/interest, 15–40s model/key visual, 40–60s findings and uncertainty. Show app/chart/thumbnail. Record narration and screen separately if useful; no camera necessary.
 
 ## Development priorities
-First correct engine + tests; then useful accessible UI; then polish and evaluation. Keep actual results and decisions as pending until observed/approved. Milestones 1 through 4 cover configuration, probability, inference, strategy decisions, individual extractions and prefix evaluation. Campaign execution awaits review. See AGENTS.md for review gates.
+First correct engine + tests; then useful accessible UI; then polish and evaluation. Keep actual results and decisions as pending until observed/approved. Milestones 1 through 4 cover configuration, probability, inference, strategy decisions, individual extractions and prefix evaluation. Milestone 5 adds campaign execution and paired experiments for review. See AGENTS.md for review gates.
 
 ## Modelling Assumptions and Open Research Questions
 
