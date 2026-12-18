@@ -1,7 +1,8 @@
+import { simulationIdFor } from "../app/simulation/identities.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createCampaign, STRATEGIES } from "../app/simulation/campaign.ts"
-import { createEnvironmentBuilder, simulationIdFor } from "../app/simulation/environment.ts"
+import { createEnvironmentBuilder } from "../app/simulation/environment.ts"
 import { createNormalSampler } from "../app/simulation/probability.ts"
 import { createRandomSource, deriveRandomState } from "../app/simulation/random.ts"
 import { createOracle } from "../app/simulation/oracle.ts"
@@ -13,7 +14,7 @@ import { fixture } from "./operationFixtures.ts"
 const example = fixture([["A", 250, 4, 4]], 100, 10)
 
 function supplied(prepared: PreparedScenario, observationsByBlock: Record<string, number[]>): SimulationEnvironment {
-  return { simulationId: simulationIdFor(0), truth: prepared.truth, observationsByBlock }
+  return { experimentId: "fixture", simulationId: simulationIdFor("fixture", 0), truth: prepared.truth, observationsByBlock }
 }
 
 function finish(campaign: ReturnType<typeof createCampaign>) {
@@ -24,7 +25,7 @@ function finish(campaign: ReturnType<typeof createCampaign>) {
 
 test("bounded generation fills capacity independent of budget and freezes every stream", () => {
   const scenario = fixture([["__proto__", 45, -3], ["idle", 9, 4], ["B", 20, 1]], 10, 1)
-  const builder = createEnvironmentBuilder(scenario, 0)
+  const builder = createEnvironmentBuilder(scenario, 0, "fixture")
   assert.equal(builder.advance(1).environment, undefined)
   assert.equal(builder.advance(3).environment, undefined)
   assert.equal(builder.advance(1).environment, undefined)
@@ -42,7 +43,7 @@ test("bounded generation fills capacity independent of budget and freezes every 
   assert.ok(Object.isFrozen(streams))
   assert.equal(builder.advance(1).consumed, 0)
   assert.equal(builder.advance(1).environment, environment)
-  assert.deepEqual(environment, createEnvironmentBuilder(scenario, 0).advance(6).environment)
+  assert.deepEqual(environment, createEnvironmentBuilder(scenario, 0, "fixture").advance(6).environment)
   // A fresh per-block sampler must use its own cached spare, never B's stream.
   const sample = createNormalSampler(createRandomSource(deriveRandomState({
     purpose: "observation", replicationIndex: 0, id: "__proto__",

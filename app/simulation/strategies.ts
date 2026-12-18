@@ -1,3 +1,4 @@
+import { contextual } from "./diagnostics.ts"
 import { beliefMean, createBeliefSampler } from "./posterior.ts"
 import { uniform } from "./probability.ts"
 import { isExtractable, orderedProgress } from "./scenario.ts"
@@ -76,7 +77,12 @@ export function createStrategySelector(strategyId: StrategyId, random: RandomSou
     for (const { id, currentMeanGradeBelief: belief } of input.feasibleBlocks) {
       const expected = strategyId === "hierarchicalTS" ? "mixture" : "normal"
       if (belief.kind !== expected) throw new RangeError("Incompatible belief for " + id)
-      const value = input.strategyId === "greedy" ? beliefMean(belief) : sample(belief)
+      let value: number
+      try {
+        value = input.strategyId === "greedy" ? beliefMean(belief) : sample(belief)
+      } catch (cause) {
+        contextual(cause, { blockId: id }, "Decision for block " + id + " failed.")
+      }
       if (!Number.isFinite(value)) throw new RangeError("Nonfinite decision value for " + id)
       if (input.strategyId !== "greedy") draws.push([id, value])
       if (value > maximum) {

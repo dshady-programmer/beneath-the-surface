@@ -47,11 +47,19 @@ function checkInteger(value: number, field: string, minimum: number, maximum: nu
   return true
 }
 
+function configuredVariance(value: number, field: string, error: Report) {
+  if (!Number.isFinite(value) || value < LIMITS.minimumVariance || value > LIMITS.maximumVariance) {
+    error(field, "Enter variance in (g/t)^2 from " + LIMITS.minimumVariance +
+      " to " + LIMITS.maximumVariance + " inclusive.")
+  }
+}
+
 /** Reject arithmetic that already fails before any simulated observations.
  * Later inference must also check actual draws, since Gaussian support is unbounded.
  */
 function checkVariance(variance: number, field: string, block: BlockConfig,
                        trueMean: number, error: Report) {
+  configuredVariance(variance, field, error)
   if (!Number.isFinite(variance) || variance <= 0 || !Number.isFinite(1 / variance)) {
     error(field, "Use a positive finite variance with finite precision.")
     return
@@ -157,9 +165,7 @@ export function validateScenario(scenario: Scenario, settings: ExperimentSetting
     const prior = block.priorMeanGradeBelief
     if (!Number.isFinite(prior.mean)) error(path + ".priorMeanGradeBelief.mean", "Enter a finite mean.")
     const noise = block.observationVariance
-    if (!Number.isFinite(noise) || noise <= 0) {
-      error(path + ".observationVariance", "Enter a positive finite observation variance.")
-    }
+    configuredVariance(noise, path + ".observationVariance", error)
     checkVariance(prior.variance, path + ".priorMeanGradeBelief.variance", block, trueMean, error)
     const weightSum = checkHypotheses(block, path, trueMean, hypothesisIds, error, warn)
     const reserveValid = checkInteger(block.reserveTonnes, path + ".reserveTonnes", 0, LIMITS.reserveTonnes, error)

@@ -1,6 +1,11 @@
+import { diagnose, NumericalFailure } from "./diagnostics.ts"
+import type { Diagnostic } from "./diagnostics.ts"
+import { newExperimentId, simulationIdFor } from "./identities.ts"
+import type { createNormalSampler } from "./probability.ts"
+import type { createStrategySelector } from "./strategies.ts"
 import { createCampaign, STRATEGIES } from "./campaign.ts"
 import type { StopReason } from "./campaign.ts"
-import { createEnvironmentBuilder, simulationIdFor } from "./environment.ts"
+import { createEnvironmentBuilder } from "./environment.ts"
 import { createOracle } from "./oracle.ts"
 import { addCompensated, compensatedSum } from "./probability.ts"
 import { STREAM_KEY_VERSION, UNIFORM_VERSION } from "./random.ts"
@@ -18,7 +23,7 @@ export interface ScalarSummary {
 }
 
 function finite(value: number, quantity: string) {
-  if (!Number.isFinite(value)) throw new RangeError(quantity + " exceeds numeric range.")
+  if (!Number.isFinite(value)) throw new NumericalFailure("summary", quantity + " exceeds numeric range.", { values: { value } })
   return value
 }
 
@@ -42,9 +47,9 @@ function createMean(count: number) {
       total = next.total
       correction = next.correction
     },
-    value() {
+    value(successful = count) {
       const result = total + correction
-      const remaining = count / divisor
+      const remaining = successful / divisor
       return finite(Number.isFinite(result) ? result / remaining :
         total / remaining + correction / remaining, "Mean")
     },
@@ -74,7 +79,7 @@ export function summarize(values: readonly number[]): ScalarSummary {
   const spread = Math.sqrt(compensatedSum(scaled.map(x => (x - center) ** 2)) / (count - 1))
   const sampleSD = finite(spread * scale * divisor, "Sample SD")
   const estimatedSE = sampleSD / Math.sqrt(count)
-  if (!sampleSD || !estimatedSE) throw new RangeError("Nonzero sample spread underflowed.")
+  if (!sampleSD || !estimatedSE) throw new NumericalFailure("summary", "Nonzero sample spread underflowed.")
   return { count, mean, sampleSD, estimatedSE }
 }
 
@@ -131,15 +136,24 @@ function summarizeStrategy(id: StrategyId, rows: readonly Replication[], prepare
     expectedAllocationReward: summarize(outcomes.map(o => o.expectedAllocationReward)),
     pseudoRegret: summarize(outcomes.map(o => o.pseudoRegret)),
     meanPrefixes: curve.map((point, operationNumber) => ({
-      operationNumber, realizedReward: point.realizedReward.value(),
-      expectedAllocationReward: point.expectedAllocationReward.value(),
-      pseudoRegret: point.pseudoRegret.value(),
+      operationNumber, count: rows.length, realizedReward: point.realizedReward.value(rows.length),
+      expectedAllocationReward: point.expectedAllocationReward.value(rows.length),
+      pseudoRegret: point.pseudoRegret.value(rows.length),
     })),
   }
 }
 
+type Completion = "complete" | "completeWithFailures" | "noSuccess"
+type Status = Completion | "running" | "failed" | "cancelled"
+
 export interface ExperimentResult {
+  readonly status: Completion
+  readonly failures: readonly Diagnostic[]
+  readonly counts: ReturnType<typeof countAttempts>
+  readonly failureRate: number
+  readonly disclosure: string
   readonly metadata: {
+    readonly experimentId: string
     readonly snapshot: PreparedScenario
     readonly streamKeyVersion: number
     readonly uniformVersion: number
@@ -147,7 +161,7 @@ export interface ExperimentResult {
     readonly strategies: readonly StrategyId[]
   }
   readonly replications: readonly Replication[]
-  readonly summaries: ByStrategy<ReturnType<typeof summarizeStrategy>>
+  readonly summaries: ByStrategy<ReturnType<typeof summarizeStrategy>> | null
   readonly details: ByStrategy<Detail> | null
 }
 
@@ -155,6 +169,7 @@ export interface ExperimentResult {
  * the candidate, so regret uses the reverse orientation to reward.
  */
 export function compareStrategies(result: ExperimentResult, candidate: StrategyId, reference: StrategyId) {
+  if (!result.summaries) throw new Error("No successful pairs are available.")
   function paired(field: "realizedReward" | "expectedAllocationReward" | "pseudoRegret") {
     const differences = result.replications.map(({ replicationIndex, outcomes }) => {
       const a = outcomes[reference][field]
@@ -170,118 +185,189 @@ export function compareStrategies(result: ExperimentResult, candidate: StrategyI
   }
 }
 
-/** Holds only a single replication's full environment. No campaign can be
- * initialized from a partially generated stream. Outcome order is canonical.
+/** Narrow factory overrides for deterministic fault tests. The production
+ * path uses the approved sampler, selector and evaluator throughout.
  */
-function createReplication(prepared: PreparedScenario, index: number,
-                           curves: ByStrategy<ReturnType<typeof createCurve>>,
-                           order: readonly StrategyId[]) {
-  const builder = createEnvironmentBuilder(prepared, index)
-  const oracle = createOracle(prepared.config, prepared.truth)
+export interface ExecutionFactories {
+  readonly sampler?: (index: number) => typeof createNormalSampler
+  readonly selector?: (index: number) => typeof createStrategySelector
+  readonly oracle?: (index: number, oracle: ReturnType<typeof createOracle>) =>
+    Pick<ReturnType<typeof createOracle>, "evaluatePrefix">
+}
+
+function countAttempts(requested: number, attempted: number, successful: number, failed: number) {
+  return { requested, attempted, successful, failed, incomplete: attempted - successful - failed,
+    notAttempted: requested - attempted }
+}
+
+function disclosure(successful: number, attempted: number, failed: number) {
+  if (!successful) return attempted === 1 ? "The only attempted simulation failed. No statistics are available." :
+    "All " + attempted + " attempted simulations failed. No statistics are available."
+  const base = "Statistical summaries are based on " + successful +
+    (successful === 1 ? " successfully completed simulation" : " successfully completed simulations") +
+    " out of " + attempted + (attempted === 1 ? " attempted simulation. " : " attempted simulations. ")
+  return base + (failed === 1 ? "1 failed simulation was excluded." : failed + " failed simulations were excluded.") +
+    (failed ? " Results are conditional on successful execution and may be affected by selection bias." : "")
+}
+
+type Prefix = Pick<Outcome, "realizedReward" | "expectedAllocationReward" | "pseudoRegret">
+
+/** Nothing in this buffer contributes to an aggregate until all four campaigns
+ * have completed. Failed attempts release even earlier successful campaigns.
+ */
+function createReplication(prepared: PreparedScenario, index: number, experimentId: string,
+                           order: readonly StrategyId[], factories: ExecutionFactories) {
+  const builder = createEnvironmentBuilder(prepared, index, experimentId, factories.sampler?.(index))
+  const base = createOracle(prepared.config, prepared.truth)
+  const oracle = factories.oracle?.(index, base) ?? base
   const outcomes = new Map<StrategyId, Outcome>()
   const details = new Map<StrategyId, Detail>()
+  const prefixes = byStrategy((): Prefix[] => [])
   let campaign: ReturnType<typeof createCampaign> | undefined
   let history: OperationTransition[] = []
+  let operations = 0
 
   function advance(limit: number) {
-    const { consumed: generated, environment } = builder.advance(limit)
-    let operations = 0
-    if (environment) {
-      while (generated + operations < limit && outcomes.size < order.length) {
-        const id = order[outcomes.size]
-        campaign ??= createCampaign(prepared, environment, index, id, oracle)
-        const transition = campaign.step(campaign.state.completedOperations)
-        if (!transition) throw new Error("Campaign stopped without its final transition.")
-        const { state, evaluation } = transition
-        const point = curves[id][state.completedOperations]
-        point.realizedReward.add(state.cumulativeReward)
-        point.expectedAllocationReward.add(evaluation.expectedAllocationReward)
-        point.pseudoRegret.add(evaluation.pseudoRegret)
-        if (prepared.settings.replications === 1) history.push(transition)
-        operations++
-
-        if (campaign.stopReason) {
-          outcomes.set(id, {
-            campaignId: state.campaignId, completedOperations: state.completedOperations,
-            stopReason: campaign.stopReason, realizedReward: state.cumulativeReward,
-            expectedAllocationReward: evaluation.expectedAllocationReward, pseudoRegret: evaluation.pseudoRegret,
-            extractionCounts: Object.fromEntries(state.blocks.map(b => [b.id, b.extractionCount])),
-          })
-          if (prepared.settings.replications === 1) {
-            details.set(id, { initialState: campaign.initialState, finalState: state, transitions: history })
-          }
-          campaign = undefined
-          history = []
+    const { consumed, environment } = builder.advance(limit)
+    if (!environment) return
+    for (let remaining = limit - consumed; remaining > 0 && outcomes.size < order.length; remaining--) {
+      const id = order[outcomes.size]
+      campaign ??= createCampaign(prepared, environment, index, id, oracle, factories.selector?.(index))
+      const transition = campaign.step(campaign.state.completedOperations)
+      if (!transition) throw new Error("Campaign stopped without its final transition.")
+      operations++
+      const { state, evaluation } = transition
+      const point = { realizedReward: state.cumulativeReward,
+        expectedAllocationReward: evaluation.expectedAllocationReward, pseudoRegret: evaluation.pseudoRegret }
+      prefixes[id].push(point)
+      if (prepared.settings.replications === 1) history.push(transition)
+      if (campaign.stopReason) {
+        outcomes.set(id, { ...point, campaignId: state.campaignId, completedOperations: state.completedOperations,
+          stopReason: campaign.stopReason,
+          extractionCounts: Object.fromEntries(state.blocks.map(b => [b.id, b.extractionCount])) })
+        if (prepared.settings.replications === 1) {
+          details.set(id, { initialState: campaign.initialState, finalState: state, transitions: history })
         }
+        campaign = undefined
+        history = []
       }
     }
-    return { generated, operations }
   }
 
   return {
     advance,
+    get generated() { return builder.generated },
+    get operations() { return operations },
     get complete() { return outcomes.size === order.length },
-    finish() {
+    commit(curves: ByStrategy<ReturnType<typeof createCurve>>) {
       if (outcomes.size !== STRATEGIES.length) throw new Error("Replication incomplete.")
-      const row: Replication = { replicationIndex: index, simulationId: simulationIdFor(index),
+      for (const id of STRATEGIES) {
+        prefixes[id].forEach((point, i) => {
+          const target = curves[id][i + 1]
+          target.realizedReward.add(point.realizedReward)
+          target.expectedAllocationReward.add(point.expectedAllocationReward)
+          target.pseudoRegret.add(point.pseudoRegret)
+        })
+      }
+      const row: Replication = { replicationIndex: index, simulationId: simulationIdFor(experimentId, index),
         outcomes: byStrategy(id => outcomes.get(id)!) }
       return { row, details: details.size ? byStrategy(id => details.get(id)!) : null }
     },
   }
 }
 
-type Status = "running" | "complete" | "failed" | "cancelled"
-
-/** A unit is one generated grade or one whole extraction. Final summarization
- * runs synchronously after the last operation, bounded by the scenario caps.
- * The expected-work token rejects stale scheduler callbacks.
+/** Work tokens count resolved planned units. Abandoned units are accounted
+ * separately from actual work and consume no further simulation randomness.
  */
-function runner(prepared: PreparedScenario, order: readonly StrategyId[]) {
+function runner(prepared: PreparedScenario, order: readonly StrategyId[], factories: ExecutionFactories) {
+  const experimentId = newExperimentId()
   const { settings, config } = prepared
   const length = Math.min(config.operationBudget, config.totalExtractionCapacity)
-  const totalObservations = config.totalExtractionCapacity * settings.replications
-  const totalOperations = length * STRATEGIES.length * settings.replications
-  const curves = byStrategy(() => createCurve(length, settings.replications))
+  const requested = settings.replications
+  const totalObservations = config.totalExtractionCapacity * requested
+  const totalOperations = length * STRATEGIES.length * requested
+  const planned = totalObservations + totalOperations
+  const curves = byStrategy(() => createCurve(length, requested))
   const rows: Replication[] = []
+  const failures: Diagnostic[] = []
   let active: ReturnType<typeof createReplication> | undefined
   let generated = 0
   let operations = 0
+  let abandoned = 0
+  let attempted = 0
   let status: Status = "running"
   let busy = false
+  let fatal: Diagnostic | undefined
   let result: ExperimentResult | undefined
 
+  const counts = () => countAttempts(requested, attempted, rows.length, failures.length)
+  const work = () => generated + operations + abandoned
+  function finish(details: ExperimentResult["details"]) {
+    const completion = !rows.length ? "noSuccess" : failures.length ? "completeWithFailures" : "complete"
+    result = freezeSnapshot<ExperimentResult>({
+      status: completion, counts: counts(), failures, failureRate: failures.length / attempted,
+      disclosure: disclosure(rows.length, attempted, failures.length),
+      metadata: { experimentId, snapshot: prepared, streamKeyVersion: STREAM_KEY_VERSION,
+        uniformVersion: UNIFORM_VERSION, replicationIndexBase: 0, strategies: STRATEGIES },
+      replications: rows, details,
+      summaries: rows.length ? byStrategy(id => summarizeStrategy(id, rows, prepared, curves[id])) : null,
+    })
+    status = completion
+  }
+
   function advance(limit: number, expectedWork: number) {
-    if (busy || expectedWork !== generated + operations) throw new Error("Stale or reentrant experiment batch.")
+    if (busy || expectedWork !== work()) throw new Error("Stale or reentrant experiment batch.")
     if (status !== "running") throw new Error("Experiment is " + status + ".")
     if (!Number.isSafeInteger(limit) || limit <= 0) throw new RangeError("Expected a positive work limit.")
     busy = true
+    let summarizing = false
     try {
-      while (limit > 0 && rows.length < settings.replications) {
-        active ??= createReplication(prepared, rows.length, curves, order)
-        const work = active.advance(limit)
-        generated += work.generated
-        operations += work.operations
-        limit -= work.generated + work.operations
-        if (active.complete) {
-          const { row, details } = active.finish()
-          rows.push(row)
-          active = undefined
-          if (rows.length === settings.replications) {
-            result = freezeSnapshot<ExperimentResult>({
-              metadata: { snapshot: prepared, streamKeyVersion: STREAM_KEY_VERSION,
-                uniformVersion: UNIFORM_VERSION, replicationIndexBase: 0, strategies: STRATEGIES },
-              replications: rows, details,
-              summaries: byStrategy(id => summarizeStrategy(id, rows, prepared, curves[id])),
-            })
-            status = "complete"
-          }
+      while (limit > 0 && status === "running") {
+        if (!active) {
+          const nextIndex = attempted++
+          active = createReplication(prepared, nextIndex, experimentId, order, factories)
         }
+        const index = attempted - 1
+        const previousGenerated = active.generated
+        const previousOperations = active.operations
+        let failure: Diagnostic | undefined
+        try {
+          active.advance(limit)
+        } catch (cause) {
+          failure = diagnose(experimentId, prepared, cause, { replicationIndex: index,
+            simulationId: simulationIdFor(experimentId, index), stage: "generation" })
+          if (failure.code === "unexpected" || failure.code === "summary") throw cause
+        } finally {
+          // Include completed work from a batch even if its last operation threw.
+          const draws = active.generated - previousGenerated
+          const steps = active.operations - previousOperations
+          generated += draws
+          operations += steps
+          limit -= draws + steps
+        }
+        let details: ExperimentResult["details"] = null
+        if (failure) {
+          failures.push(freezeSnapshot(failure))
+          abandoned += config.totalExtractionCapacity + STRATEGIES.length * length -
+            active.generated - active.operations
+          limit-- // Charge the failed attempt even when no draw completed.
+        } else if (active.complete) {
+          summarizing = true
+          const completed = active.commit(curves)
+          rows.push(completed.row)
+          details = completed.details
+        } else break
+        active = undefined
+        if (attempted === requested) finish(details)
+        summarizing = false
       }
       return result
     } catch (cause) {
       status = "failed"
+      fatal = diagnose(experimentId, prepared, cause, summarizing ? { stage: "summary" } :
+        { replicationIndex: attempted - 1, simulationId: simulationIdFor(experimentId, attempted - 1) })
       active = undefined
-      throw new Error("Experiment failed. " + (cause instanceof Error ? cause.message : String(cause)), { cause })
+      throw new Error("Experiment failed. " + fatal.quantity, { cause })
     } finally {
       busy = false
     }
@@ -289,9 +375,13 @@ function runner(prepared: PreparedScenario, order: readonly StrategyId[]) {
 
   return {
     advance,
+    get experimentId() { return experimentId },
+    get snapshot() { return prepared },
+    get fatal() { return fatal },
+    get failures() { return failures.slice() },
     get progress() {
-      return { status, generated, operations, totalObservations, totalOperations,
-        completedReplications: rows.length, work: generated + operations }
+      return { status, generated, operations, totalObservations, totalOperations, planned, abandoned,
+        ...counts(), completedReplications: rows.length + failures.length, work: work() }
     },
     get result() { return result },
     cancel() {
@@ -299,10 +389,10 @@ function runner(prepared: PreparedScenario, order: readonly StrategyId[]) {
       active = undefined
       status = "cancelled"
     },
-    reset() { return runner(prepared, order) },
+    reset() { return runner(prepared, order, factories) },
     run() {
       if (result) return result
-      return advance(totalObservations + totalOperations, generated + operations)!
+      return advance(planned, work())!
     },
   }
 }
@@ -310,12 +400,13 @@ function runner(prepared: PreparedScenario, order: readonly StrategyId[]) {
 /** Only this high-level entry takes raw inputs. Snapshot before work, keeping
  * warnings available to the caller even when the valid run is cancelled. */
 export function createExperiment(scenario: Scenario, settings: ExperimentSettings,
-                                 executionOrder: readonly StrategyId[] = STRATEGIES) {
+                                 executionOrder: readonly StrategyId[] = STRATEGIES,
+                                 factories: ExecutionFactories = {}) {
   const prepared = prepareScenario(scenario, settings)
   if (!prepared.valid) return prepared
   if (executionOrder.length !== STRATEGIES.length || !STRATEGIES.every(id => executionOrder.includes(id))) {
     throw new RangeError("Execution order needs each strategy exactly once.")
   }
   return { valid: true as const, warnings: prepared.warnings,
-    runner: runner(freezeSnapshot(prepared), [...executionOrder]) }
+    runner: runner(freezeSnapshot(prepared), [...executionOrder], { ...factories }) }
 }

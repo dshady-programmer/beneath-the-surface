@@ -1,3 +1,4 @@
+import { contextual, NumericalFailure } from "./diagnostics.ts"
 import type {
   Belief, MixtureBelief, NormalBelief, PreparedBlock, RandomSource, StandardBelief,
 } from "./types.ts"
@@ -44,7 +45,9 @@ export function updateNormal(prior: NormalBelief, observedMeanGrade: number,
   checkNormal(prior)
   checkNormal({ mean: observedMeanGrade, variance: observationVariance })
   const precision = 1 / prior.variance + 1 / observationVariance
-  if (!Number.isFinite(precision)) throw new RangeError("Updated precision exceeds numeric range.")
+  if (!Number.isFinite(precision)) throw new NumericalFailure("precision", "Updated precision exceeds numeric range.", {
+    stage: "inference", values: { priorVariance: prior.variance, observationVariance, precision },
+  })
 
   const priorMorePrecise = prior.variance <= observationVariance
   const anchor = priorMorePrecise ? prior.mean : observedMeanGrade
@@ -65,6 +68,11 @@ export function updateNormal(prior: NormalBelief, observedMeanGrade: number,
     ? (anchor + weighted(other)) / (1 + ratio)
     : anchor + weighted(other - anchor) / (1 + ratio)
   const posterior = { mean, variance }
+  if (!(variance > 0) || !Number.isFinite(1 / variance) || !Number.isFinite(mean)) {
+    throw new NumericalFailure("precision", "Updated posterior mean or variance exceeds numeric range.", {
+      stage: "inference", values: { mean, variance, observationVariance, priorVariance: prior.variance },
+    })
+  }
   checkNormal(posterior)
   return posterior
 }
@@ -91,7 +99,7 @@ function withHypothesis<T>(id: string, calculate: () => T): T {
     return calculate()
   } catch (error) {
     if (!(error instanceof RangeError)) throw error
-    throw new RangeError("Hypothesis " + id + " failed. " + error.message, { cause: error })
+    contextual(error, { hypothesisId: id }, "Hypothesis " + id + " failed.")
   }
 }
 
@@ -120,7 +128,9 @@ export function updateMixture(prior: MixtureBelief, observedMeanGrade: number,
   const masses = prior.components.map(({ logWeight, hypothesisId }, index) => {
     if (logWeight === -Infinity) return -Infinity
     const mass = logWeight + (evidence[index] - reference)
-    if (!Number.isFinite(mass)) throw new RangeError("Hypothesis " + hypothesisId + " log mass exceeded numeric range.")
+    if (!Number.isFinite(mass)) throw new NumericalFailure("evidence", "Hypothesis " + hypothesisId + " log mass exceeded numeric range.", {
+      stage: "inference", hypothesisId, values: { logWeight, mass },
+    })
     return mass
   })
   const weights = normalizeLogWeights(masses)
@@ -228,7 +238,7 @@ export function createBeliefSampler(random: RandomSource) {
     }
     checkMixture(belief)
     const probabilities = belief.components.map(c => Math.exp(c.logWeight))
-    const { mean, variance } = belief.components[sampleCategorical(probabilities, random)].distribution
-    return sampleNormal(mean, variance)
+    const { hypothesisId, distribution } = belief.components[sampleCategorical(probabilities, random)]
+    return withHypothesis(hypothesisId, () => sampleNormal(distribution.mean, distribution.variance))
   }
 }

@@ -36,5 +36,5 @@ for (const [blockCount, hypotheses, capacity, operationBudget, replications] of 
     observations: runner.progress.generated, operations: runner.progress.operations,
     transitions: Object.values(result.details ?? {}).reduce((sum, d) => sum + d.transitions.length, 0),
     outcomes: result.replications.reduce((sum, row) => sum + Object.keys(row.outcomes).length, 0),
-    prefixes: Object.values(result.summaries).reduce((sum, s) => sum + s.meanPrefixes.length, 0) })
+    prefixes: Object.values(result.summaries ?? {}).reduce((sum, s) => sum + s.meanPrefixes.length, 0) })
 }

@@ -1,3 +1,4 @@
+import { NumericalFailure } from "./diagnostics.ts"
 import { compensatedSum } from "./probability.ts"
 import { orderedProgress } from "./scenario.ts"
 import type { ExtractionProgress } from "./scenario.ts"
@@ -11,7 +12,7 @@ interface RankedBlock {
 }
 
 function finiteReward(value: number): number {
-  if (!Number.isFinite(value)) throw new RangeError("Expected reward or regret exceeds numeric range.")
+  if (!Number.isFinite(value)) throw new NumericalFailure("reward", "Expected reward or regret exceeds numeric range.", { values: { grams: value } })
   return value
 }
 

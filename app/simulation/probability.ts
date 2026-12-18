@@ -1,3 +1,4 @@
+import { NumericalFailure } from "./diagnostics.ts"
 import { WEIGHT_SUM_TOLERANCE } from "./constants.ts"
 import type { RandomSource } from "./types.ts"
 
@@ -34,14 +35,14 @@ export function createNormalSampler(random: RandomSource) {
       for (let attempt = 0; attempt < 32 && radialInput === 0; attempt++) {
         radialInput = uniform(random)
       }
-      if (radialInput === 0) throw new RangeError("Box-Muller received 32 consecutive zeros.")
+      if (radialInput === 0) throw new NumericalFailure("draw", "Box-Muller received 32 consecutive zeros.")
       const radius = Math.sqrt(-2 * Math.log(radialInput))
       const angle = 2 * Math.PI * uniform(random)
       standard = radius * Math.cos(angle)
       spare = radius * Math.sin(angle)
     }
     const sample = mean + deviation * standard
-    if (!Number.isFinite(sample)) throw new RangeError("Normal sample exceeded numeric range.")
+    if (!Number.isFinite(sample)) throw new NumericalFailure("draw", "Normal sample exceeded numeric range.", { values: { mean, variance, sample } })
     return sample
   }
 }
@@ -80,7 +81,7 @@ export function normalLogPdf(x: number, mean: number, variance: number): number 
   const difference = x - mean
   const z = Number.isFinite(difference) ? difference / deviation : x / deviation - mean / deviation
   const result = -0.5 * (Math.log(2 * Math.PI) + Math.log(variance)) - 0.5 * z * z
-  if (!Number.isFinite(result)) throw new RangeError("Normal log density exceeded numeric range.")
+  if (!Number.isFinite(result)) throw new NumericalFailure("evidence", "Normal log density exceeded numeric range.", { stage: "inference", values: { x, mean, variance, result } })
   return result
 }
 
@@ -145,7 +146,7 @@ export function normalizeLogWeights(values: readonly number[]): number[] {
   return values.map(value => {
     if (value === -Infinity) return -Infinity
     const normalized = (value - maximum) - logShiftedSum
-    if (!Number.isFinite(normalized)) throw new RangeError("Log weight difference exceeded numeric range.")
+    if (!Number.isFinite(normalized)) throw new NumericalFailure("evidence", "Log weight difference exceeded numeric range.", { stage: "inference", values: { normalized } })
     return normalized
   })
 }

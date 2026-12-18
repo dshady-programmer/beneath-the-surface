@@ -244,17 +244,17 @@ test("a missing truth produces only the relevant field error", () => {
     ['truth.trueMeanByBlock["B0"]'])
 })
 
-test("cumulative precision uses the feasible count and includes prior precision", () => {
+test("configured bounds reject tiny noise even with only one feasible operation", () => {
   const scenario = fixture()
   const block = scenario.config.blocks[0]
   // One observation adds 1e308 precision, two overflow double precision.
   block.observationVariance = 1e-308
   block.reserveTonnes = 100
-  prepared(scenario)
+  rejected(scenario, first + ".observationVariance")
   block.reserveTonnes = 200
   rejected(scenario, first + ".observationVariance")
   scenario.config.operationBudget = 1
-  prepared(scenario)
+  rejected(scenario, first + ".observationVariance")
   block.hypotheses[0].variance = 1e-308
   rejected(scenario, first + ".observationVariance")
 })
@@ -288,7 +288,7 @@ test("invalid noise does not produce a secondary grade warning", () => {
 
 test("scale before squaring when checking extreme but usable grades", () => {
   const scenario = fixture()
-  scenario.config.blocks[0].observationVariance = 1e300
+  scenario.config.blocks[0].observationVariance = 1e12
   scenario.config.blocks[0].priorMeanGradeBelief.mean = 1e160
   prepared(scenario)
 })
@@ -302,4 +302,21 @@ test("editable names may repeat but cannot be blank", () => {
   block.hypotheses[1].name = ""
   rejected(scenario, first + ".name")
   rejected(scenario, hypotheses + "[1].name")
+})
+
+test("every configured variance includes both endpoints and rejects adjacent outside values", () => {
+  for (const field of ["observationVariance", "priorMeanGradeBelief.variance",
+    "hypotheses[0].variance", "hypotheses[1].variance"]) {
+    for (const value of [1e-12, 1e12, 1e-12 - 2 ** -92, 1e12 + 2 ** -13]) {
+      const scenario = fixture()
+      const block = scenario.config.blocks[0]
+      block.hypotheses[0].weight = 1
+      block.hypotheses[1].weight = 0
+      if (field === "observationVariance") block.observationVariance = value
+      else if (field.startsWith("prior")) block.priorMeanGradeBelief.variance = value
+      else block.hypotheses[field.includes("[0]") ? 0 : 1].variance = value
+      if (value === 1e-12 || value === 1e12) prepared(scenario)
+      else rejected(scenario, first + "." + field)
+    }
+  }
 })

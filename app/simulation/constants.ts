@@ -1,5 +1,8 @@
 /** Provisional workload limits. Benchmark before revising with Peter. */
 export const LIMITS = {
+  // Configured inputs only, in (g/t)^2. Never applied to posterior moments.
+  minimumVariance: 1e-12,
+  maximumVariance: 1e12,
   blocks: 20,
   hypothesesPerBlock: 10,
   reserveTonnes: 1_000_000,

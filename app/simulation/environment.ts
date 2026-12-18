@@ -1,3 +1,5 @@
+import { contextual, NumericalFailure } from "./diagnostics.ts"
+import { newExperimentId, simulationIdFor } from "./identities.ts"
 import { createNormalSampler } from "./probability.ts"
 import { createRandomSource, deriveRandomState } from "./random.ts"
 import type { PreparedScenario } from "./scenario.ts"
@@ -42,7 +44,9 @@ export function realizedReward(tonnesPerOperation: number, observedMeanGrade: nu
   }
   if (!Number.isFinite(observedMeanGrade)) throw new RangeError("Expected a finite observed grade.")
   const reward = tonnesPerOperation * observedMeanGrade
-  if (!Number.isFinite(reward)) throw new RangeError("Realized reward exceeds numeric range.")
+  if (!Number.isFinite(reward)) throw new NumericalFailure("reward", "Realized reward exceeds numeric range.", {
+    values: { tonnesPerOperation, observedMeanGrade, rewardGrams: reward },
+  })
   return reward
 }
 
@@ -67,7 +71,8 @@ export function applyExtraction(config: PreparedConfig, previous: BlockState, ob
     }
   } catch (error) {
     if (!(error instanceof RangeError)) throw error
-    throw new RangeError("Extraction failed for block " + block.id + ". " + error.message, { cause: error })
+    contextual(error, { stage: "extraction", blockId: block.id, values: { observedMeanGrade } },
+      "Extraction failed for block " + block.id + ".")
   }
 }
 
@@ -76,16 +81,12 @@ export function extractBlock(config: PreparedConfig, environment: ObservationAcc
   return applyExtraction(config, previous, readObservation(config, environment, previous))
 }
 
-/** References are scoped to one run. Only the numeric index enters the stream key. */
-export function simulationIdFor(replicationIndex: number): string {
-  return JSON.stringify(["simulation", replicationIndex])
-}
-
 /** Consume at most a requested number of simulated grades per call. Until
  * every full-capacity stream is ready only progress is visible. The input
  * is the validated snapshot from prepareScenario, never raw form values.
  */
-export function createEnvironmentBuilder(prepared: PreparedScenario, replicationIndex: number) {
+export function createEnvironmentBuilder(prepared: PreparedScenario, replicationIndex: number,
+                                         experimentId = newExperimentId(), makeSampler = createNormalSampler) {
   const { config, truth, settings } = prepared
   if (!Number.isSafeInteger(replicationIndex) || replicationIndex < 0 || replicationIndex >= settings.replications) {
     throw new RangeError("Replication index outside experiment.")
@@ -93,7 +94,7 @@ export function createEnvironmentBuilder(prepared: PreparedScenario, replication
   const trueMeanByBlock = Object.freeze({ ...truth.trueMeanByBlock })
   const blocks = config.blocks.map(({ id, extractionCapacity, observationVariance }) => ({
     id, extractionCapacity, observationVariance,
-    sample: createNormalSampler(createRandomSource(deriveRandomState({
+    sample: makeSampler(createRandomSource(deriveRandomState({
       purpose: "observation", replicationIndex, id,
     }, settings.seed))),
     grades: [] as number[],
@@ -117,24 +118,26 @@ export function createEnvironmentBuilder(prepared: PreparedScenario, replication
       if (consumed === limit) break
       try {
         const grade = block.sample(trueMeanByBlock[block.id], block.observationVariance)
-        if (!Number.isFinite(grade)) throw new RangeError("Nonfinite simulated observation.")
+        if (!Number.isFinite(grade)) throw new NumericalFailure("draw", "Nonfinite simulated observation.", { values: { grade } })
         block.grades.push(grade)
       } catch (cause) {
         failed = true
-        throw new Error("Replication " + replicationIndex + ", block " + block.id +
-          ", observation index " + block.grades.length + " failed.", { cause })
+        contextual(cause, { stage: "generation", blockId: block.id, observationIndex: block.grades.length,
+          values: { meanGrade: trueMeanByBlock[block.id], variance: block.observationVariance } },
+          "Replication " + replicationIndex + ", block " + block.id +
+          ", observation index " + block.grades.length + " failed.")
       }
       generated++
       consumed++
     }
     if (!environment && cursor === blocks.length) {
       environment = Object.freeze({
-        simulationId: simulationIdFor(replicationIndex),
+        experimentId, simulationId: simulationIdFor(experimentId, replicationIndex),
         truth: Object.freeze({ trueMeanByBlock }),
         observationsByBlock: Object.freeze(Object.fromEntries(blocks.map(b => [b.id, b.grades]))),
       })
     }
     return { generated, consumed, environment }
   }
-  return { advance }
+  return { advance, get generated() { return generated } }
 }

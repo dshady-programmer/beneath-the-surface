@@ -292,13 +292,41 @@ Hold true means, reserves, priors, noise and budget fixed across replications. I
 
 For A with $Q=250$, $q=100$, prior $N(4,1)$ and noise variance 4, stream $[-1,0]$ gives batch precision $1+n/4$ and precision-weighted numerator $4+\sum x/4$. At index 0 we get $N(3,0.8)$, count 1, 150 tonnes left and reward −100. Adopting that snapshot before reading index 1 gives $N(3.75/1.5,1/1.5)=N(2.5,2/3)$, count 2, 50 tonnes left and cumulative −100. Starting from the prior with 0 alone gives $N(3.2,0.8)$. Looking up a stale count reuses −1. Conditioning twice on −1 gives $N(7/3,2/3)$. Only extraction conditions the belief. The campaign replaces the selected block once and evaluates those new counts.
 
-The runner carries a private Neumaier sum and correction for signed $qx$ terms so $10^{16},1,-10^{16}$ can recover 1. It publishes the corrected total with the state and both records after evaluation succeeds. A displayed total alone cannot restore the accumulator or RNG caches. Failure requires replay from seed. Finite batch precision can still round out of range after sequential reciprocals, as for prior variance 1 and noise variance $4/\mathrm{MAX\_VALUE}$ at operation four. Keep the precision checks and surface this failure. Internal calculations use binary64 throughout. Peter's preference of up to 12 decimal places applies only to future reward, expected reward and regret display. Trailing zeros are optional and decimal accuracy depends on magnitude.
+The runner carries a private Neumaier sum and correction for signed $qx$ terms so $10^{16},1,-10^{16}$ can recover 1. It publishes the corrected total with the state and both records after evaluation succeeds. A displayed total alone cannot restore the accumulator or RNG caches. A failed campaign cannot resume. A fresh replay reproduces its stream from the seed. Internal calculations use binary64 throughout. Peter's preference of up to 12 decimal places applies only to future reward, expected reward and regret display. Trailing zeros are optional and decimal accuracy depends on magnitude.
 
 Tests in oracle.test.ts also compare all allocations at each prefix against brute force for signed, tied and zero grades.
 
 ## 8. Evaluation
 
 Within a simulation the environment generates exactly c_i independent observations per block. Each campaign reads index n_i before incrementing its own extraction count. Thus two strategies taking their third extraction from block i see the same observation even at different global operation numbers. The statistical model assumes independent replications. The implementation uses separately keyed pseudorandom streams. For a paired comparison use one difference per simulation and estimate its standard error from the sample SD of those differences divided by the square root of the replication count.
+### Configured variance and computed precision
+
+All configured observation, standard prior and component prior variances, including those of inactive hypotheses, must lie in $[10^{-12},10^{12}]$ in $(\mathrm{g/t})^2$. These inputs represent variability of an operation average or uncertainty about its mean. They correspond to SDs from $10^{-6}$ to $10^6$ g/t. Sample variance computed across outcomes has a different role.
+
+For one Normal component after $n$ observations, reciprocal addition gives
+
+$$0<\frac{1}{V_n}=\frac{1}{V_0}+\frac{n}{\sigma^2}\le (1+n)10^{12},
+\qquad V_n\ge\frac{10^{-12}}{1+n}.$$
+
+Both terms increase in precision as the input variances decrease. At the current budget ceiling of 1000 this gives a lower bound of about $9.99\times10^{-16}$. Even a hypothetical million observations would give about $10^{-18}$ and precision about $10^{18}$, far from binary64 underflow and overflow respectively. This illustrates headroom only. The operation cap stays at 1000.
+
+The bounds apply only on input. For $V_0=\sigma^2=10^{-12}$, $V_1=5\times10^{-13}$ is valid. Components shrink in exact arithmetic, though a small update can round away. Changing mixture weights and separation of component means can increase total mixture variance. No posterior floor applies. Zero would assert artificial certainty and make reciprocal precision unusable. Unrepresentable precision or invalid computed variance stops the affected replication. Preserve intentional zero weights as $-\infty$ on the log scale and finite log weights even if exponentiation gives zero.
+
+An earlier test used $V_0=1$ and $\sigma^2=4/\mathrm{MAX\_VALUE}$. Rounded batch $4/\sigma^2$ passed the finite check while successive reciprocal updates overflowed on operation four. Preparation now rejects the noise variance and a direct inference regression still exercises the failure. Variance bounds cannot control all evidence calculations. For example, in the simulated stress test with hidden grade $1.5\times10^{154}$, centre 0, noise variance 1 and component variances $10^{-12},10^{12}$, the narrow hypothesis's previous log weight is finite. The next log mass overflows negatively. The simulation fails explicitly because treating the overflow as intentional zero would change the model.
+
+### Execution identity, pairing and exclusions
+
+A Web Crypto identifier distinguishes executions. Descendant references encode parent identity and local index or strategy. Replay changes these identifiers while preserving the stream keys, which depend only on the master seed, zero-based replication index, purpose and stable block or strategy ID under the recorded versions. Pause and resume preserve the execution itself. A failure never causes replacement draws or renumbering of later replications.
+
+Let $I_s=1$ only when all four strategies complete replication $s$, and $S_{\rm ok}=\sum_s I_s$. Store complete pairs only. For any final outcome, allocation, paired difference or prefix quantity, use
+
+$$\bar Y_{\rm ok}=\frac{\sum_{s:I_s=1} y_s}{S_{\rm ok}},\qquad
+s_{\rm ok}^2=\frac{\sum_{s:I_s=1}(y_s-\bar Y_{\rm ok})^2}{S_{\rm ok}-1}.$$
+
+Failed outcomes can be undefined. Discard their entire temporary buffer, even the successful strategies and zero prefix. For zero successes all statistics are absent. For one success the mean exists and SD and estimated SE are unavailable. With at least two, use $s_{\rm ok}/\sqrt{S_{\rm ok}}$ for estimated SE. In the following derivations $S$ means the eligible sample size. The unconditional full-scenario expectation and the expectation conditional on success can differ if failure depends on observations or decisions. Pairing preserves a common subset without correcting that selection bias. Failure rate for a finished batch is failures divided by attempts. Cancellation leaves incomplete or unstarted attempts and produces no final estimate.
+
+Illustrative disclosure only. “Statistical summaries are based on 97 successfully completed simulations out of 100 attempted simulations. Three failed simulations were excluded. Results are conditional on successful execution and may be affected by selection bias.”
+
 ### Replication uncertainty and pairing
 
 For a fixed scenario $O(t)$ is deterministic. Although $M_t$ uses true means, the allocation can depend on earlier random observations and decisions. The next selected observation has conditional mean $\theta_i^*$ given the past and the choice of block $i$. Hence $\mathbb E[R_t-M_t]=0$ by summing mean-zero increments. Conditioning on the entire final allocation can reveal earlier noise, so this reasoning conditions only on information available before each observation. Prefix zero has $R=M=O=G=0$.
@@ -314,6 +342,18 @@ Use compensated sums for both passes. Subtracting the origin first preserves the
 Strategy outcomes share common random observations within replication. With reference A and candidate B use $D_s=Y_{B,s}-Y_{A,s}$ for either reward and $G_{A,s}-G_{B,s}$ for regret reduction. Positive means improvement in grams. Expanding the square of the centered difference gives
 $$\operatorname{Var}(B-A)=\operatorname{Var}(B)+\operatorname{Var}(A)-2\operatorname{Cov}(B,A).$$
 Positive covariance reduces variance, negative covariance increases it. Use the actual paired $D_s$ and estimate SE by $s_D/\sqrt S$. For A [100,120,140] and B [110,125,155], differences [10,5,15] have mean 10, sample SD $\sqrt{(0+25+25)/2}=5$ and SE $5/\sqrt3$. Neither operations nor four strategies multiply the replication count. Mean prefixes describe progression only. No averaged posterior, confidence bands, significance decision, chosen baseline or locked evaluation follows from these development checks.
+
+### Numerical examples and test references
+
+For constant $c$, $(x_i-c)-(\bar x-c)=x_i-\bar x$, so $\operatorname{Var}(X-c)=\operatorname{Var}(X)$. Scaling deviations by $b$ scales variance by $b^2$ and SD by $|b|$. The first value provides a convenient origin. Choosing the largest cannot always help. For $[-10^{308},10^{308}]$ subtracting either endpoint would yield positive or negative overflow of magnitude $2\times10^{308}$. Underflow concerns small magnitudes near zero. Halve both operands only when necessary to avoid losing very small values. With $h=2$ here, $a=10^{308}$ and scaled observations $[0,1]$, multiply scaled SD by $a$ first and $h$ last. Forming $ha$ first would overflow. Constant samples are handled before division by zero scale.
+
+- For $[10^{16},10^{16}+2]$ the raw midpoint loses 1. Deviations from the rounded endpoint give sample SD 2. Offsets $[0,2]$ have mean 1 and sample SD $\sqrt2$, hence SE 1.
+- For $[0,10^{200}]$ normalized values $[0,1]$ give SD $10^{200}/\sqrt2$ without squaring $10^{200}$.
+- For reference rewards [1000,5000,3000] and candidate [1100,5100,3100], every difference is 100. Sample SD and estimated SE are zero despite variation in the individual strategies. This observation cannot establish zero population uncertainty. Covariance explains the effect and is unnecessary in the direct difference calculation.
+
+For deterministic checks, $y$ is an independently calculated reference statistic and $\hat y$ the implementation result. The reference mean may describe realized rewards or paired differences. It is distinct from $M(t)$, which evaluates one allocation at fixed true grades. For ordinary summaries the maximum acceptable absolute test error is $2\times10^{-14}\max(1,|y|)$. For [46000,48000,50000] g from one strategy the mean is 48000 g, sample SD 2000 g and SE $2000/\sqrt3$ g. The mean test allowance is $9.6\times10^{-10}$ g. This test convention changes neither runtime precision nor statistical interpretation.
+
+For tiny nonzero references use $|\hat y-y|/|y|$. Returning zero for $1.72\times10^{-41}$ gives relative error 1, though an absolute test of $10^{-10}$ would pass. Keep exact checks for discrete invariants, ties, seeded vectors, local references and structural log zeros. Ordinary posterior, tiny worked probability and extreme recovery relative allowances remain $2\times10^{-13},2\times10^{-12},5\times10^{-12}$ respectively. CDF absolute tolerance remains $7.51\times10^{-8}$, weight-sum tolerance $10^{-10}$ and sampling smoke checks use six theoretical SE. No tolerance is applied to override matched regret.
 
 ### Planned evaluation diagnostics
 

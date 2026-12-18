@@ -1,6 +1,7 @@
 /** Stable identities are assigned once, independently of simulation randomness. */
 export type BlockId = string
 export type HypothesisId = string
+export type ExperimentId = string
 export type SimulationId = string
 export type CampaignId = string
 export type OperationId = string
@@ -109,6 +110,7 @@ export type StrategyDecision = { readonly chosenBlockId: BlockId } & (
 
 /** One replication shares simulated observations across four independent campaigns. */
 export interface SimulationEnvironment {
+  readonly experimentId: ExperimentId
   readonly simulationId: SimulationId
   readonly truth: EnvironmentTruth
   readonly observationsByBlock: Readonly<Record<BlockId, readonly number[]>>

@@ -1,4 +1,7 @@
-import { extractBlock, simulationIdFor } from "./environment.ts"
+import { contextual, NumericalFailure } from "./diagnostics.ts"
+import type { Stage } from "./diagnostics.ts"
+import { campaignIdFor, operationIdFor, simulationIdFor } from "./identities.ts"
+import { extractBlock } from "./environment.ts"
 import { createOracle } from "./oracle.ts"
 import { initializeMixtureBelief, initializeStandardBelief } from "./posterior.ts"
 import { addCompensated } from "./probability.ts"
@@ -53,12 +56,12 @@ export function createCampaign(
   makeSelector = createStrategySelector,
 ) {
   const { config, settings } = prepared
-  const simulationId = simulationIdFor(replicationIndex)
+  const simulationId = simulationIdFor(environment.experimentId, replicationIndex)
   if (!Number.isSafeInteger(replicationIndex) || replicationIndex < 0 || replicationIndex >= settings.replications ||
       simulationId !== environment.simulationId || !STRATEGIES.includes(strategyId)) {
     throw new RangeError("Campaign strategy, replication or simulation identity mismatch.")
   }
-  const campaignId = JSON.stringify(["campaign", replicationIndex, strategyId])
+  const campaignId = campaignIdFor(simulationId, strategyId)
   const select = makeSelector(strategyId, createRandomSource(deriveRandomState({
     purpose: "strategy", replicationIndex, id: strategyId,
   }, settings.seed)))
@@ -85,6 +88,7 @@ export function createCampaign(
     if (stopReason(config, expectedCompleted)) return null
     advancing = true
     const operationNumber = expectedCompleted + 1
+    let stage: Stage = "decision"
     let selected: string | undefined
     try {
       if (environment.simulationId !== simulationId ||
@@ -97,16 +101,21 @@ export function createCampaign(
       const block = previous.blocks.find(b => b.id === selected)
       if (!block) throw new RangeError("Missing selected block.")
       // extractBlock owns both the pre-increment lookup and the sole update.
+      stage = "extraction"
       const extraction = extractBlock(config, environment, block)
       const blocks = previous.blocks.map(b => b === block ? extraction.nextBlock : b)
+      stage = "accumulation"
       const accumulated = addCompensated(current.total, current.correction, extraction.reward)
       const cumulativeReward = accumulated.total + accumulated.correction
-      if (!Number.isFinite(cumulativeReward)) throw new RangeError("Cumulative reward exceeds numeric range.")
+      if (!Number.isFinite(cumulativeReward)) throw new NumericalFailure("reward", "Cumulative reward exceeds numeric range.", {
+        values: { cumulativeReward, reward: extraction.reward },
+      })
       const state = { ...previous, blocks, completedOperations: operationNumber, cumulativeReward }
       const reference = {
         campaignId, operationNumber,
-        operationId: JSON.stringify(["operation", replicationIndex, strategyId, operationNumber]),
+        operationId: operationIdFor(campaignId, operationNumber),
       }
+      stage = "evaluation"
       const evaluation = oracle.evaluatePrefix(operationNumber,
         blocks.map(({ id, extractionCount }) => ({ id, extractionCount })))
       const transition: OperationTransition = freezeSnapshot({
@@ -122,10 +131,10 @@ export function createCampaign(
     } catch (cause) {
       // RNG draws cannot be undone. Never retry on this advanced closure.
       failed = true
-      const detail = cause instanceof Error ? cause.message : String(cause)
-      throw new Error("Replication " + replicationIndex + ", campaign " + strategyId +
-        ", operation " + operationNumber + (selected === undefined ? "" : ", block " + selected) +
-        " failed. " + detail, { cause })
+      contextual(cause, { stage, simulationId, replicationIndex, strategyId, campaignId,
+        operationNumber, lastSuccessfulOperation: previous.completedOperations, blockId: selected },
+        "Replication " + replicationIndex + ", campaign " + strategyId +
+        ", operation " + operationNumber + (selected === undefined ? "" : ", block " + selected) + " failed.")
     } finally {
       advancing = false
     }
