@@ -1,3 +1,4 @@
+import { estimationError } from "./estimation.ts"
 import { diagnose, NumericalFailure } from "./diagnostics.ts"
 import type { Diagnostic } from "./diagnostics.ts"
 import { newExperimentId, simulationIdFor } from "./identities.ts"
@@ -84,6 +85,7 @@ export function summarize(values: readonly number[]): ScalarSummary {
 }
 
 export interface Outcome {
+  readonly rmse: number | null
   readonly campaignId: string
   readonly realizedReward: number
   readonly expectedAllocationReward: number
@@ -101,7 +103,7 @@ export interface Replication {
   readonly outcomes: ByStrategy<Outcome>
 }
 
-interface Detail {
+export interface Detail {
   readonly initialState: CampaignState
   readonly finalState: CampaignState
   readonly transitions: readonly OperationTransition[]
@@ -131,6 +133,8 @@ function summarizeStrategy(id: StrategyId, rows: readonly Replication[], prepare
     return { blockId, meanOperations: operations, meanTonnes: operations * tonnesPerOperation }
   })
   return {
+    // Never silently compute an error statistic on a smaller subset.
+    rmse: outcomes.some(o=>o.rmse===null) ? null : summarize(outcomes.map(o=>o.rmse!)),
     count: rows.length, meanOperations: outcomes[0].completedOperations, allocations,
     realizedReward: summarize(outcomes.map(o => o.realizedReward)),
     expectedAllocationReward: summarize(outcomes.map(o => o.expectedAllocationReward)),
@@ -162,6 +166,7 @@ export interface ExperimentResult {
   }
   readonly replications: readonly Replication[]
   readonly summaries: ByStrategy<ReturnType<typeof summarizeStrategy>> | null
+  readonly incomplete: Partial<ByStrategy<Detail>> | null
   readonly details: ByStrategy<Detail> | null
 }
 
@@ -242,7 +247,7 @@ function createReplication(prepared: PreparedScenario, index: number, experiment
       prefixes[id].push(point)
       if (prepared.settings.replications === 1) history.push(transition)
       if (campaign.stopReason) {
-        outcomes.set(id, { ...point, campaignId: state.campaignId, completedOperations: state.completedOperations,
+        outcomes.set(id, { ...point, rmse: estimationError(state,prepared.truth), campaignId: state.campaignId, completedOperations: state.completedOperations,
           stopReason: campaign.stopReason,
           extractionCounts: Object.fromEntries(state.blocks.map(b => [b.id, b.extractionCount])) })
         if (prepared.settings.replications === 1) {
@@ -259,6 +264,14 @@ function createReplication(prepared: PreparedScenario, index: number, experiment
     get generated() { return builder.generated },
     get operations() { return operations },
     get complete() { return outcomes.size === order.length },
+    // A failed step leaves campaign.state at the last committed transition.
+    // Missing entries are unstarted campaigns, never synthetic initial states.
+    inspectFailure() {
+      if (prepared.settings.replications!==1 || !campaign) return null
+      details.set(campaign.state.strategyId, { initialState:campaign.initialState,
+        finalState:campaign.state, transitions:history })
+      return Object.fromEntries(details) as Partial<ByStrategy<Detail>>
+    },
     commit(curves: ByStrategy<ReturnType<typeof createCurve>>) {
       if (outcomes.size !== STRATEGIES.length) throw new Error("Replication incomplete.")
       for (const id of STRATEGIES) {
@@ -299,6 +312,7 @@ function runner(prepared: PreparedScenario, order: readonly StrategyId[], factor
   let busy = false
   let fatal: Diagnostic | undefined
   let result: ExperimentResult | undefined
+  let incomplete: ExperimentResult["incomplete"] = null
 
   const counts = () => countAttempts(requested, attempted, rows.length, failures.length)
   const work = () => generated + operations + abandoned
@@ -309,7 +323,7 @@ function runner(prepared: PreparedScenario, order: readonly StrategyId[], factor
       disclosure: disclosure(rows.length, attempted, failures.length),
       metadata: { experimentId, snapshot: prepared, streamKeyVersion: STREAM_KEY_VERSION,
         uniformVersion: UNIFORM_VERSION, replicationIndexBase: 0, strategies: STRATEGIES },
-      replications: rows, details,
+      replications: rows, details, incomplete,
       summaries: rows.length ? byStrategy(id => summarizeStrategy(id, rows, prepared, curves[id])) : null,
     })
     status = completion
@@ -347,6 +361,7 @@ function runner(prepared: PreparedScenario, order: readonly StrategyId[], factor
         }
         let details: ExperimentResult["details"] = null
         if (failure) {
+          incomplete = active.inspectFailure()
           failures.push(freezeSnapshot(failure))
           abandoned += config.totalExtractionCapacity + STRATEGIES.length * length -
             active.generated - active.operations

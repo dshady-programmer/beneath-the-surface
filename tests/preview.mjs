@@ -1,0 +1,205 @@
+// Development only. Use the external Playwright installation from the baseline.
+import {createRequire} from "node:module"
+import {join} from "node:path"
+import {writeFileSync} from "node:fs"
+import assert from "node:assert/strict"
+import {defaults,launch} from "../app/scenarios.ts"
+import {STRATEGIES} from "../app/simulation/campaign.ts"
+import {names,fmt} from "../app/labels.ts"
+import {beliefMean} from "../app/simulation/posterior.ts"
+
+const external=createRequire(join(process.env.BTS_AUDIT_HOME,"package.json"))
+const browser=await external("playwright").chromium.launch({channel:"chromium"})
+const page=await browser.newPage({viewport:{width:1440,height:960}})
+page.setDefaultTimeout(12000)
+const out="milestone6-audit/preview-"
+const log={events:[],shots:[],checked:[],states:[]}
+const button=name=>page.getByRole("button",{name,exact:true})
+const click=async name=>{await button(name).click();await page.waitForTimeout(60)}
+const byLabel=s=>page.getByLabel(s,{exact:true})
+const slider=byLabel("Recorded operation")
+const field=id=>page.locator("[id="+JSON.stringify(id)+"]")
+const wait=ms=>page.waitForTimeout(ms)
+let accept=false,dialogs=0
+page.on("dialog",async d=>{dialogs++;await (accept?d.accept():d.dismiss())})
+page.on("pageerror",e=>log.events.push(String(e)))
+page.on("console",m=>{if(m.type()==="error")log.events.push(m.location().url+" "+m.text())})
+page.on("requestfailed",r=>log.events.push(r.url()))
+const resize=width=>page.setViewportSize({width,height:width===390?844:960})
+async function shot(name) {
+  await page.mouse.move(0,0)
+  await page.evaluate(()=>window.scrollTo(0,0))
+  await wait(330)
+  const measurement=await page.evaluate(()=>({
+    width:innerWidth,overflow:document.documentElement.scrollWidth-innerWidth,
+    decision:document.querySelector(".decision")?.getBoundingClientRect().top,
+    plot:document.querySelector(".chart")?.getBoundingClientRect().top,
+    small:[...document.querySelectorAll("main *,header *")].filter(e=>e.getClientRects().length&&
+      [...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())&&parseFloat(getComputedStyle(e).fontSize)<16).map(e=>e.tagName)
+  }))
+  log.shots.push({name,...measurement})
+  await page.screenshot({path:out+name+".png",fullPage:true})
+  assert.equal(measurement.overflow,0)
+}
+try {
+  await page.goto("http://127.0.0.1:5179/",{timeout:60000})
+  await button("Quick start →").waitFor()
+  await page.locator("main img").evaluate(i=>i.decode())
+  const labels=await page.locator(".cutaway strong span").allTextContents()
+  assert.deepEqual(labels,defaults().blocks.map(b=>"μ₀ = "+Number(b.mean).toFixed(2)+" g/t"))
+  await shot("introduction")
+  await resize(390)
+  await shot("introduction-390")
+  await resize(1440)
+  await click("Quick start →")
+  assert.equal(await slider.count(),0)
+  await shot("brief")
+  await click("Make a prediction")
+  await page.getByLabel("Metric").selectOption("pseudoRegret")
+  await page.getByLabel("Expected strategy").selectOption("standardTS")
+  await page.getByLabel("Confidence").fill("60")
+  await page.locator("textarea").fill("Preview check")
+  await click("Record and run")
+  await slider.waitFor()
+  await click("Hierarchical TS")
+  assert.equal(await slider.inputValue(),"0")
+  await shot("initial")
+  await click("Next")
+  await shot("playback")
+  await click("Compare blocks")
+  await shot("comparison")
+  assert.equal(await page.locator(".chart circle,.chart rect").count(),0)
+  assert.equal(await page.locator(".chart polygon").count(),2)
+  assert.equal(await page.locator(".chart polyline").count(),4)
+  assert.equal(await page.locator(".plots .blockTitle").last().getByText("Unchanged this step").count(),1)
+  await page.locator(".plot summary").first().click()
+  await page.getByRole("table",{name:"Probability density",exact:true}).first().waitFor()
+  assert.ok(await page.locator(".plot table tbody tr").count()>=401)
+  await page.locator(".plot summary").first().click()
+  await resize(390)
+  await shot("comparison-390")
+  await click("Show one block")
+  await shot("playback-390")
+  await resize(720)
+  await shot("playback-720")
+  await resize(1440)
+  await click("Follow selection")
+  await page.locator(".replay>details summary").click()
+  await page.locator(".plots details summary").last().click()
+  const ref=launch(defaults()).runner.run()
+  for(const t of [1,2,17,100]){
+    if(t===2)await click("Next")
+    if(t===17)for(let i=2;i<17;i++)await slider.press("ArrowRight")
+    if(t===100)await click("Last")
+    for(const key of STRATEGIES) {
+      await click(names[key])
+      assert.equal(await slider.inputValue(),String(t))
+      const {operation,state}=ref.details[key].transitions[t-1]
+      const index=state.blocks.findIndex(b=>b.id===operation.decision.chosenBlockId)
+      const body=await page.locator(".replay").innerText()
+      for(const value of [fmt(operation.observedMeanGrade),fmt(operation.reward),fmt(state.cumulativeReward),
+        fmt(beliefMean(operation.beliefAfter)),fmt(beliefMean(operation.beliefBefore))])
+        assert.ok(body.includes(value),key+" at "+t+" missing "+value)
+      assert.ok(body.includes("chose "+defaults().blocks[index].name))
+      log.checked.push([key,t])
+    }
+  }
+  await page.locator(".replay>details summary").click()
+  await page.locator(".plots details summary").last().click()
+  await click("First")
+  for(let i=0;i<17;i++)await slider.press("ArrowRight")
+  await byLabel("Belief comparison").selectOption("prior")
+  await click("Compare blocks")
+  await shot("prior-current")
+  const axes=await page.locator(".chart").evaluateAll(els=>els.map(svg=>svg.textContent))
+  assert.equal(axes[0],axes[1])
+  assert.equal(axes.length,2)
+  await click("Show one block")
+  await click("Follow selection")
+  for(const name of ["Hierarchical TS","Follow selection","Beliefs"]){
+    const loc=button(name)
+    await loc.hover()
+    await wait(220)
+    log.states.push([name,...await loc.evaluate(e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor])])
+    if(name==="Hierarchical TS")await page.screenshot({path:out+"hover.png"})
+  }
+  await page.locator("nav.stages").getByText("Interpret").click()
+  await button("Interpret").last().click()
+  assert.equal(dialogs,2)
+  assert.equal(await slider.inputValue(),"17")
+  await byLabel("Playback speed").selectOption("4")
+  await click("Play")
+  await wait(700)
+  assert.ok(Number(await slider.inputValue())>17)
+  await click("Pause playback")
+  const stopped=await slider.inputValue()
+  await wait(450)
+  assert.equal(await slider.inputValue(),stopped)
+  await click("Guide")
+  await click("Experiment")
+  assert.equal(await slider.inputValue(),stopped)
+  await page.emulateMedia({reducedMotion:"reduce"})
+  await click("Play")
+  await wait(600)
+  assert.equal(await page.evaluate(()=>document.getAnimations().length),0)
+  await click("Pause playback")
+  await click("Last")
+  await click("Interpret results →")
+  await page.getByText(/60% confidence/).waitFor()
+  accept=true
+  await click("Configure")
+  await page.getByLabel("Simulated scenario").selectOption("5")
+  await click("Run experiment →")
+  await slider.waitFor()
+  await click("Compare blocks")
+  await byLabel("First block").selectOption({index:2})
+  await byLabel("Second block").selectOption({index:0})
+  await click("Next")
+  await click("Greedy")
+  assert.equal(await byLabel("First block").inputValue(),"oracle-C")
+  assert.equal(await byLabel("Second block").inputValue(),"oracle-A")
+  assert.ok(await byLabel("Second block").locator("option").nth(2).isDisabled())
+  await shot("pinned")
+  await click("Configure")
+  await field("settings.seed").fill("314")
+  await click("Guide")
+  await click("Quick start →")
+  await button("Run without prediction").waitFor()
+  await click("Run without prediction")
+  await slider.waitFor()
+  await click("Configure")
+  assert.equal(await field("settings.seed").inputValue(),"314")
+  log.customDraftRetained=true
+
+  // Record a short, uninterrupted example using the same teaching scenario.
+  const recording=await browser.newPage({viewport:{width:1440,height:960},
+    recordVideo:{dir:process.env.BTS_AUDIT_HOME,size:{width:1440,height:960}}})
+  const video=recording.video()
+  try{
+    await recording.goto("http://127.0.0.1:5179/")
+    const press=name=>recording.getByRole("button",{name,exact:true}).click()
+    await press("Quick start →")
+    await press("Run without prediction")
+    await press("Hierarchical TS")
+    await recording.getByLabel("Playback speed").selectOption("2")
+    await press("Play")
+    await recording.mouse.move(0,0)
+    await wait(2400)
+    await recording.getByLabel("Belief comparison").selectOption("prior")
+    await press("Compare blocks")
+    await recording.mouse.move(0,0)
+    await wait(4600)
+    await press("Pause playback")
+    log.recordedThrough=await recording.getByLabel("Recorded operation").inputValue()
+    assert.ok(Number(log.recordedThrough)>5)
+    await wait(700)
+  }finally{
+    await recording.close()
+    await video.saveAs(out+"playback.webm")
+  }
+  console.log("Preview interactions complete")
+}finally{
+  writeFileSync(out+"checks.json",JSON.stringify(log,null,2))
+  console.log(log.checked.length,log.events,log.states)
+  await browser.close()
+}

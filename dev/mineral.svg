@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <title>Beneath the Surface</title>
+  <rect width="40" height="40" rx="7" fill="#fbf5ea"/>
+  <g transform="translate(2 4)">
+    <path fill="#3f5942" d="M0 14L13 0l7 7 6-4 10 11-15-3Z"/>
+    <path fill="#935921" d="M0 17l21-3 15 3v5l-15-3-21 4Z"/>
+    <path fill="#623d28" d="M0 26l21-4 15 3v5L21 27 0 32Z"/>
+  </g>
+</svg>

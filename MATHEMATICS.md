@@ -414,3 +414,51 @@ How do sampling unit size, extraction tonnage, spatial dependence and mineral oc
 $$\operatorname{Var}\left(\frac1m\sum_jY_j\right)=\frac{\sum_j\operatorname{Var}(Y_j)+2\sum_{j<k}\operatorname{Cov}(Y_j,Y_k)}{m^2}.$$
 
 Independent identically distributed units of variance $\tau^2$ give $\tau^2/m$. Positive spatial covariance can reduce the benefit of averaging. Dividing 100 tonnes into more labels creates no new independent evidence. The laboratory keeps tonnage and operation-level variance independently configurable to isolate their effects. Future research could model occurrence counts with a Poisson model where justified, positive continuous quantities with a Gamma model, and barren material through a separate zero state. How would sampling geometry and spatial structure inform those choices?
+
+## Numerical Reliability and Failure Diagnostics
+
+These notes connect the interface to the derivations above. All examples below are simulated or hand calculations. None are evaluation findings.
+
+### Comparing reliability models with equal initial moments
+
+For initial centre 4, strong probability 0.9 and weak probability 0.1, the between-component variance at time zero vanishes. The effective variance is $0.9(0.01)+0.1(1)=0.109$. Preserve the specified Normal when toggling the matched baseline. The effective Normal $N(4,0.109)$ applies to Greedy, standard Thompson sampling and Random's diagnostic estimate. It does not change Random's selection probabilities.
+
+With grade $x=2$ and operation-average noise variance 1, the Normal calculation gives
+
+$$m'=4+\frac{0.109}{1.109}(2-4)=3.803426510370,\qquad V'=\frac{0.109}{1.109}=0.098286744815.$$
+
+For the mixture, use old predictive densities $f_1=N(2\mid4,1.01)$ and $f_2=N(2\mid4,2)$. The updated strong weight is $0.9 f_1/(0.9 f_1+0.1 f_2)=0.826155958358$. The weak weight rises to $0.173844041642$. Updated component distributions are $N(402/101,1/101)$ and $N(3,1/2)$. With updated weights $p_j$,
+
+$$\mu'=\sum_j p_jm'_j=3.809796434430,\quad
+V'_{\rm mix}=\sum_j p_j V'_j+p_1p_2(m'_1-m'_2)^2=0.233092379040.$$
+
+Each component tightens but the means separate and the weak component gains mass. The mixture's overall uncertainty can rise. Matching two initial moments leaves shape, learning and stream consumption distinct. The Guide and Mathematics sliders call the actual update functions.
+
+### Estimation error and scaling
+
+For all $B$ configured blocks, let $m_i(t)$ denote the current belief mean, including the mixture-weighted mean for hierarchical TS. The evaluation diagnostic uses $e_i=m_i(t)-\theta_i^*$, displays $|e_i|$ and reports
+
+$$\operatorname{RMSE}(t)=\sqrt{\frac1B\sum_{i=1}^B e_i^2}\quad\mathrm{g/t}.$$
+
+Include unvisited, inactive and depleted blocks equally, even at prefix zero. Random's diagnostics use its own updated Normal. Lower values indicate estimates closer to the simulator truths overall. There is no fixed good/bad cutoff or guarantee of monotonic improvement or increased reward. Evaluation never feeds back into strategy inputs.
+
+For truth $(2,5,3)$ and estimates $(3.8,4.5,3.2)$, errors $(1.8,-0.5,0.2)$ give squared sum $3.24+0.25+0.04=3.53$, hence $\sqrt{3.53/3}\approx1.0847$. Estimates $(3.8,5,3)$ give $\sqrt{3.24/3}\approx1.0392$ and $(2.3,4.7,3.2)$ give $\sqrt{0.22/3}\approx0.2708$.
+
+Use $h=2$ only when subtraction would overflow, otherwise $h=1$. Let $d_i=m_i/h-\theta_i^*/h$, $a=\max_i |d_i|$. For identical estimates and truths return zero. Otherwise compute the compensated mean of $(d_i/a)^2$, take the square root and multiply by $a$ then $h$. For one difference of $2\times10^{308}$ among four blocks with three exact matches, the root is representable at $10^{308}$. If a nonzero root underflows or overflows, mark this diagnostic unavailable. No clamping and no deletion of individual outcomes from a statistic. Repeated mode summarizes the final roots using the complete eligible sample. If any root is unavailable, the affected RMSE summary is unavailable. The mean of roots generally differs from the root of pooled squared errors.
+
+### Arithmetic boundaries and diagnosis
+
+- Observation variance describes the grade average for a whole operation. With configured prior and noise variances at least $10^{-12}$, $1/V_n=1/V_0+n/\sigma^2\le(1+n)10^{12}$, giving $V_n\ge10^{-12}/(1+n)$. No posterior floor is imposed. See the configured variance derivation above for the fourth-reciprocal regression and its input rejection.
+- Binary64 may lose a small addend, overflow in either sign or underflow towards zero. Compensate signed rewards, match allocation differences, scale spread calculations and weight each pairwise mean difference before squaring. Density curves start with 401 display samples over the union of component mean ± four SD ranges. Single-run playback includes the initial prior and the two displayed beliefs of each inspected block. No future records determine the axes. The common grid may refine to 801 or 1,601 points to keep spacing at most one quarter of the smallest active component SD. Only exact zero weights are omitted when choosing bounds. The vertical ceiling rounds the largest sampled density up to a power of two. These bounds can change with observed evidence. Suppress the curve for unresolved grids or unusable arithmetic. Display samples never enter inference.
+- Compute predictive log densities using old component parameters. Subtract the common maximum likelihood on the log scale before adding old log weights, then normalize by log-sum-exp. An intentional log zero is $-\infty$. A finite negative weight such as −999 can exponentiate to zero while remaining usable. A finite mass overflowing to negative infinity during an update must fail explicitly.
+- The direct engine regression used one block A, budget 10, reserve 2 t, q = 1 t, true grade $1.5\times10^{154}$, observation variance 1, centre 0, Normal variance 1, weights 0.75/0.25, component variances $10^{-12},10^{12}$ and development seed 20261216. The second hierarchical update failed when the narrow component's finite old log weight plus the centered evidence exceeded negative binary64 range. Seven operations were valid across the four campaigns. A separate browser reproduction used the edited survey preset and is identified in the audit. Neither is a field measurement.
+- Precision, draw, reward or evidence failures stop the affected simulation. A step publishes its state, compensation and aligned records together. Never retry on advanced randomness. On single failure preserve committed prefixes separately and never construct missing campaigns. The common cursor ends at the minimum valid length including zero for an unstarted campaign. Repeated failures retain diagnostics only. Fatal faults or final statistical failure stop execution. Only fully successful paired simulations contribute to summaries. The selection-bias discussion above applies even for few failures.
+- Exact discrete, local identity, seeded-vector and structural-zero checks complement absolute CDF, relative posterior and combined ordinary summary test tolerances. A computed zero versus $1.72\times10^{-41}$ passes absolute $10^{-10}$ but has relative error 1. Six theoretical SE checks monitor simulated sampling. These conventions affect tests only. The numerical examples above specify the separate tolerances and distinguish estimated experimental SE.
+
+## Reading the revised laboratory
+
+At displayed time u, the indicator shows the fraction u/T of a T-operation campaign. Scientific values are taken from the committed history at floor(u), capped at T. Only the indicator has a fractional position. Each elapsed-time segment starts at the last exact presentation position. Pausing, resuming or changing speed does not resample or interpolate a measurement. The initial screen uses the same Normal and mixture constructors as the campaigns, before any observation exists.
+
+In a successful pair, subtract the reference reward from the candidate reward and reverse the order for regret. The average of these differences equals the difference of the two averages in exact arithmetic because both summaries use identical completed rows. The reported uncertainty uses the sample SD of the paired differences divided by the square root of their count. With one success it is unavailable. No normality or small-sample coverage assumption is added for a confidence interval. No between-run statistic is displayed for a single simulation.
+
+Allocation differences describe choices. Each strategy takes T = min(budget, total available full loads) on a completed run. A block’s mean share is 100 times its mean extraction count divided by T. A change from 20% to 25% is +5 percentage points. Tonnage is count times the configured load. For RMSE, a lower mean error is favourable, so improvement is reference minus candidate. Display rounding never determines ties or the sign of the paired calculation.

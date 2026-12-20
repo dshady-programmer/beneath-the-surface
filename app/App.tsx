@@ -1,69 +1,220 @@
-// An example to replace with your own project. It has data, a probabilistic
-// story with one parameter, a score for each guess of that parameter, and the
-// best guess.
-import {useMemo, useState} from 'react';
-import {CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
-import flips from './flips.json';
+import { useEffect, useRef, useState } from "react"
+import { Introduction } from "./Introduction.tsx"
+import { Configure, Predict, Settings } from "./Configure.tsx"
+import { Playback } from "./Playback.tsx"
+import { Repeated, Diagnostics, Interpret } from "./Results.tsx"
+import { Guide } from "./Guide.tsx"
+import { Reading } from "./Reading.tsx"
+import { blankPrediction, changes, defaults, inspect, launch, presets } from "./scenarios.ts"
+import type { Draft, Prediction, Run } from "./scenarios.ts"
+import { computeSlice } from "./timing.ts"
+import { fmt } from "./labels.ts"
+import "./Laboratory.css"
+import "./Preview.css"
 
-/** Log10 likelihood of the flips if each is heads with chance p. */
-function score(p: number, heads: number, tails: number): number {
-  return heads * Math.log10(p) + tails * Math.log10(1 - p);
-}
+const pages=["Introduction","Experiment","Mathematics","Guide","About"] as const
+const stages=["Configure","Predict","Execute","Interpret"] as const
+type Page=typeof pages[number]
+type Stage=typeof stages[number]
 
 export default function App() {
-  const heads = flips.filter(f => f === 'H').length;
-  const tails = flips.length - heads;
-  const [p, setP] = useState(0.5);
+  const [page,setPage]=useState<Page>("Introduction")
+  const [stage,setStage]=useState<Stage>("Configure")
+  const [brief,showBrief]=useState<number|null>(null)
+  const [menu,toggle]=useState(false)
+  const menuButton=useRef<HTMLButtonElement>(null)
+  const [draft,setDraft]=useState(defaults)
+  const [prediction,predict]=useState<Prediction>(blankPrediction)
+  const [run,save]=useState<Run>()
+  const revealed=useRef<string|undefined>(undefined)
+  const [suggest,suggestEdit]=useState(false)
+  const [problem,report]=useState("")
+  const [progress,update]=useState<Run["runner"]["progress"]>()
+  const [paused,pause]=useState(false)
+  const generation=useRef(0)
+  const main=useRef<HTMLElement>(null)
+  const visible=page==="Experiment" && stage==="Execute"
+  const active=progress?.status==="running"
+  const result=run?.runner.result
+  const id=run?.runner.experimentId
 
-  const curve = useMemo(
-    () =>
-      Array.from({length: 19}, (_, i) => {
-        const guess = (i + 1) / 20;
-        return {guess: guess.toFixed(2), score: score(guess, heads, tails)};
-      }),
-    [heads, tails],
-  );
+  const single=progress?.requested===1
+  function interpret() { go("Experiment","Interpret") }
 
-  return (
-    <main style={{fontFamily: 'system-ui, sans-serif', fontSize: 18, maxWidth: 760, margin: '24px auto', padding: 16}}>
-      <h1 style={{fontSize: 28}}>Is this coin fair?</h1>
-      <p>
-        This example uses {flips.length} made-up coin flips, and {heads} of them are heads. The model's story is
-        that each flip is heads with chance p, independent of the other flips. Which p makes these flips most
-        likely?
-      </p>
+  // Store only the view in browser history. Existing recordings and drafts
+  // stay in memory. Old result entries cannot reveal a replacement run.
+  function route(next:Page,step:Stage,scenario:number|null,experiment=id) {
+    return {laboratory:true,next,step,scenario,experiment}
+  }
+  useEffect(()=>{
+    history.replaceState({...history.state,...route(page,stage,brief)},"")
+  },[])
+  useEffect(()=>{
+    function back(event:PopStateEvent) {
+      const entry=event.state
+      if(!entry?.laboratory) return
+      let step=entry.step
+      if((step==="Execute"||step==="Interpret") && entry.experiment!==id) step=run?"Execute":"Configure"
+      if(step==="Predict" && !inspect(draft).prepared.valid) step="Configure"
+      if(step==="Interpret" && active) step="Execute"
+      go(entry.next,step,entry.scenario,true)
+    }
+    window.addEventListener("popstate",back)
+    return ()=>window.removeEventListener("popstate",back)
+  })
+  useEffect(()=>{
+    if(!menu) return
+    function escape(e:KeyboardEvent) {
+      if(e.key==="Escape") {toggle(false);menuButton.current?.focus()}
+    }
+    document.addEventListener("keydown",escape)
+    return ()=>document.removeEventListener("keydown",escape)
+  },[menu])
+  function suspend() {
+    generation.current++
+    if(run) update(run.runner.progress)
+    pause(true)
+  }
+  function go(next:Page,step:Stage=stage,scenario:number|null=null,fromHistory=false,experiment=id) {
+    if(next==="Experiment" && step==="Interpret" && result?.details && revealed.current!==id) {
+      if(!confirm("Show the final results before playback ends?")) {
+        if(fromHistory) history.replaceState(route(page,stage,brief),"")
+        return
+      }
+      revealed.current=id
+    }
+    if(!fromHistory && (page!==next || stage!==step || brief!==scenario || experiment!==id))
+      history.pushState(route(next,step,scenario,experiment),"")
+    toggle(false)
+    if(active && (next!=="Experiment" || step!=="Execute")) suspend()
+    showBrief(scenario)
+    setPage(next)
+    setStage(step)
+    main.current?.focus()
+    window.scrollTo(0,0)
+  }
+  function edit(next:Draft) {
+    setDraft(next)
+    predict(blankPrediction)
+  }
+  function customize() {
+    if(!run || (changes(draft).length && !confirm("Replace your draft with a copy of these executed settings?"))) return
+    report("")
+    edit(structuredClone(run.draft))
+    suggestEdit(false)
+    go("Experiment","Configure")
+  }
+  function begin(d:Draft,p?:Prediction,quick=false,replay=false) {
+    if(active) {
+      report("Resume or cancel the current experiment in Execute before starting another.")
+      return
+    }
+    if(run && !confirm("Start a new experiment and replace the previous results?")) return
+    try {
+      const next=replay && run ? {...run,runner:run.runner.reset()} : launch(d,p)
+      generation.current++
+      save(next)
+      update(next.runner.progress)
+      report("")
+      revealed.current=undefined
+      pause(false)
+      suggestEdit(quick)
+      go("Experiment","Execute",null,false,next.runner.experimentId)
+    } catch(error) {report(String(error))}
+  }
 
-      <label htmlFor="p" style={{display: 'block', marginTop: 16}}>
-        Your guess for p: <strong>{p.toFixed(2)}</strong>, score {score(p, heads, tails).toFixed(2)}
-      </label>
-      <input
-        id="p"
-        type="range"
-        min={0.05}
-        max={0.95}
-        step={0.05}
-        value={p}
-        onChange={e => setP(Number(e.target.value))}
-        style={{width: '100%'}}
-      />
+  // A callback owns both an execution generation and an expected work token.
+  // Pause and cleanup invalidate even callbacks already queued by the browser.
+  useEffect(()=>{
+    if(!run || !visible || paused || !active) return
+    const runner=run.runner
+    const token=++generation.current
+    let frame=0, published=0, expected=runner.progress.work
+    function tick() {
+      if(token!==generation.current || expected!==runner.progress.work) return
+      try { computeSlice(runner) }
+      catch(error) {report(String(error))}
+      const next=runner.progress
+      expected=next.work
+      if(next.status!=="running" || performance.now()-published>=80) {
+        update(next)
+        published=performance.now()
+      }
+      if(next.status==="running") frame=requestAnimationFrame(tick)
+    }
+    frame=requestAnimationFrame(tick)
+    return ()=>{ generation.current++; cancelAnimationFrame(frame) }
+  },[run,visible,paused,active])
 
-      <div role="img" aria-label="Score for each guess of p" style={{width: '100%', height: 320, marginTop: 24}}>
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={curve} margin={{top: 8, right: 16, bottom: 32, left: 16}}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="guess" label={{value: 'guess for p', position: 'insideBottom', offset: -24}} />
-            <YAxis label={{value: 'score (log10)', angle: -90, position: 'insideLeft'}} />
-            <Tooltip />
-            <Line dataKey="score" stroke="#1a73e8" strokeWidth={3} dot={{r: 4}} />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-
-      <p>
-        The highest point is the best guess. It is near p = {(heads / flips.length).toFixed(2)}, the fraction of
-        flips that were heads.
-      </p>
-      <p style={{fontSize: 16}}>Data: 50 made-up coin flips, for this example only.</p>
+  return <>
+    <header className="edition"><div><strong className="brand"><svg width="36" height="32" viewBox="0 0 36 32" aria-hidden="true">
+      <path fill="#3f5942" d="M0 14L13 0l7 7 6-4 10 11-15-3Z"/>
+      <path fill="#935921" d="M0 17l21-3 15 3v5l-15-3-21 4Z"/>
+      <path fill="#623d28" d="M0 26l21-4 15 3v5L21 27 0 32Z"/></svg>Beneath the Surface</strong>
+      <button ref={menuButton} className="menuButton" aria-label="Navigation menu" aria-controls="primary" aria-expanded={menu} onClick={()=>toggle(!menu)}>{menu?"×":"☰"}</button>
+      <nav id="primary" className={menu?"expanded":""} aria-label="Main" onBlur={e=>{
+        if(menu && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget!==menuButton.current) toggle(false)
+      }}>{pages.map(p=><button key={p} aria-current={page===p?"page":undefined} onClick={()=>go(p)}>{p}</button>)}</nav>
+    </div></header>
+    <main className="edition" tabIndex={-1} ref={main}>
+      {problem && <p role="alert" className="error">{problem} <button onClick={()=>report("")}>Dismiss</button></p>}
+      {page==="Introduction" && <Introduction key={brief??"home"} brief={brief} showBrief={open=>go("Introduction",stage,open?0:null)} start={p=>begin(defaults(brief??0),p,true)} configure={()=>go("Experiment","Configure")}/>}
+      {page==="Experiment" && <nav className="stages" aria-label="Experiment stages">
+        {stages.map(s=><button key={s} aria-current={stage===s?"step":undefined}
+          disabled={s==="Predict"?!inspect(draft).prepared.valid:s==="Execute"?!run:s==="Interpret"?(!run||active):false}
+          onClick={()=>s==="Interpret"?interpret():go("Experiment",s)}>{s}</button>)}
+      </nav>}
+      {page==="Experiment" && stage==="Configure" && <Configure draft={draft} edit={edit} predict={()=>go("Experiment","Predict")} start={d=>begin(d)}/>}
+      {page==="Experiment" && stage==="Predict" && <Predict draft={draft} value={prediction} change={predict} start={p=>begin(draft,p)}/>}
+      {run && progress && <div hidden={!visible} key={id}>
+        <div className={single?"runHead":undefined}>
+        <h1>{run.runner.snapshot.settings.replications===1?"Single simulation":"Repeated experiment"}</h1>
+        <p>{presets[run.draft.origin]?.name ?? "Custom"} {changes(run.draft).length?"· Modified":""}</p>
+        </div>
+        <div className={single?"runInfo":undefined}>
+        <details><summary>{single?"Scenario and settings":"Executed settings and replay identity"}</summary>
+          <Settings draft={run.draft}/>
+          <details><summary>Reproduction details</summary>
+          <p>Experiment <code>{id}</code></p>
+          {result && <p>Stream key v{result.metadata.streamKeyVersion} · Uniform v{result.metadata.uniformVersion} · Indices start at 0</p>}
+          {run.draft.blocks.map(b=><p key={b.id}>{b.name} · <code>{b.id}</code> · {b.hypotheses.map(h=>h.id).join(", ")}</p>)}
+          </details>
+        </details>
+        {(!single || (!active && !result?.details && !result?.incomplete)) && <p role="status"><strong>{active?(paused?"Execution paused":"Computing…"):result?"Finished":progress.status==="failed"?"Experiment stopped":"Cancelled"}</strong>{(!result || progress.failed>0) && <> · {progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</>}</p>}
+        {(result || (single && active)) && progress.failed===0 && <details><summary>{single?"Work details":"Completed work"}{!single && <> · {fmt(progress.generated)} observations and {fmt(progress.operations)} operations</>}</summary>
+          {!active && <p>{progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</p>}
+          <p>Planned {fmt(progress.totalObservations)} observations and {fmt(progress.totalOperations)} extractions across four campaigns per simulation.</p>
+        </details>}
+        </div>
+        {((!result && (!single || !active))||progress.failed>0) && <>
+          <progress aria-label="Resolved planned work" value={progress.work} max={progress.planned}/>
+          <p>Generated observations {fmt(progress.generated)} / {fmt(progress.totalObservations)} · Completed operations {fmt(progress.operations)} / {fmt(progress.totalOperations)} · Abandoned units {fmt(progress.abandoned)} · Incomplete {progress.incomplete} · Unstarted {progress.notAttempted}</p>
+        </>}
+        {active && !single && <div className="row"><button onClick={()=>paused?pause(false):suspend()}>{paused?"Resume":"Pause execution"}</button>
+          <button onClick={()=>{suspend();run.runner.cancel();update(run.runner.progress)}}>Cancel</button></div>}
+        {result && (progress.failed>0 || progress.requested>1) && <p className={progress.failed?"warning":""}>{progress.failed?result.disclosure:"All "+progress.successful+" simulations were completed successfully."}</p>}
+        <Diagnostics items={[...run.runner.failures,...(run.runner.fatal?[run.runner.fatal]:[])]}/>
+        {single && (active || result?.details || result?.incomplete) &&
+          <Playback result={result??undefined} snapshot={run.runner.snapshot} visible={visible} interpret={interpret}
+            reveal={()=>{revealed.current=id}} preparationPaused={paused} resume={()=>pause(false)}
+            cancel={()=>{suspend();run.runner.cancel();update(run.runner.progress)}}/>}
+        {result?.summaries && progress.requested>1 && <Repeated result={result}/>}
+        {!active && <section>
+          {suggest && <h3>What happens if the geology changes?</h3>}
+          <div className="row">
+            <button onClick={customize}>{suggest?"Customize this scenario":"Copy settings to draft"}</button>
+            {suggest && <button onClick={()=>suggestEdit(false)}>Maybe later</button>}
+            <button onClick={()=>begin(run.draft,run.prediction,false,true)}>Rerun frozen settings</button>
+            <button onClick={interpret}>Interpret</button>
+          </div>
+        </section>}
+      </div>}
+      {page==="Experiment" && stage==="Interpret" && run && <Interpret run={run} customize={customize} repeat={()=>begin(run.draft,run.prediction,false,true)}/>}
+      {page==="Guide" && <Guide configure={()=>go("Experiment","Configure")} open={index=>go("Introduction",stage,index)} math={()=>go("Mathematics")}/>}
+      {(page==="About" || page==="Mathematics") && <Reading page={page}/>}
     </main>
-  );
+    <footer>
+      <button className="link" onClick={()=>go("About")}>Sources and assumptions</button>
+    </footer>
+  </>
 }
