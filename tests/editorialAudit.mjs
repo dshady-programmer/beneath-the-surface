@@ -6,7 +6,7 @@ import {mkdirSync,writeFileSync,readFileSync} from "node:fs"
 const {chromium}=createRequire(join(process.env.BTS_AUDIT_HOME,"package.json"))("playwright")
 const browser=await chromium.launch({channel:"chromium"})
 const before=process.argv.includes("--before")
-const dir="milestone6-audit/final-editorial"
+const dir=process.env.BTS_AUDIT_OUTPUT || "milestone6-audit/operations"
 mkdirSync(dir,{recursive:true})
 const prefix=join(dir,before?"before-":"after-")
 const rows=[],errors=[],prompts=[]
@@ -20,13 +20,14 @@ try {
   const field=id=>page.locator("[id="+JSON.stringify(id)+"]")
   const home=()=>page.goto("http://127.0.0.1:5179/")
   async function snap(label,selector) {
-    await page.mouse.move(0,0)
+    if(!label.startsWith("hover"))await page.mouse.move(0,0)
     await page.waitForTimeout(120)
     const dimensions=await page.evaluate(()=>({
       overflow:Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth),
       height:document.documentElement.scrollHeight,
       words:document.querySelector("main").innerText.trim().split(/\s+/).length
     }))
+    if(!before)assert.doesNotMatch(await page.locator("main").textContent(),/\bloads?\b|\bochre\b/i)
     rows.push({label,...dimensions})
     assert.equal(dimensions.overflow,0,label)
     const path=prefix+label+".png"
@@ -76,13 +77,24 @@ try {
     await snap("configure-"+width)
     if(!before){
       assert.equal(await page.locator("main details[open],main details details").count(),0)
-      await toggle("Load size, limits")
+      await toggle("Tonnes per operation and capacity")
+      const summary=page.locator(".planning summary").first()
+      await summary.hover()
+      await page.waitForTimeout(220)
+      const layout=await summary.evaluate(s=>{
+        const header=getComputedStyle(s), body=s.nextElementSibling
+        return {inset:parseFloat(header.paddingRight), radius:parseFloat(header.borderRadius),
+          gap:body.getBoundingClientRect().top-s.getBoundingClientRect().bottom,
+          distinct:header.backgroundColor!==getComputedStyle(body).backgroundColor}
+      })
+      assert.ok(layout.inset>=10 && layout.radius===4 && layout.gap>=5 && layout.distinct)
+      await snap("hover-"+width,".planning")
       await toggle("Random seed","Space")
       await snap("settings-"+width,".planning")
-      await toggle("Load size, limits","Space")
+      await toggle("Tonnes per operation and capacity","Space")
       await toggle("Random seed")
       await toggle("How the two")
-      await toggle("How load grades")
+      await toggle("How observed grades")
       await toggle("How survey")
       await snap("priors-"+width,".inspector>div")
       await home()
@@ -102,6 +114,9 @@ try {
       assert.equal(await prompt.evaluate(e=>getComputedStyle(e).fontSize===getComputedStyle(document.body).fontSize),true)
       await click("Repeat with the same settings")
       await click("Last")
+      await toggle("How remaining operations")
+      assert.match(await page.locator(".reserves").innerText(),/Operations · \d+ completed · \d+ remaining/)
+      await snap("reserve-"+width,".reserves")
       await click("Interpret")
       await click("Customize this scenario")
       await field("settings.replications").fill("4")

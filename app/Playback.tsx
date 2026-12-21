@@ -37,7 +37,7 @@ function Reliability({before,after,names}:{before:MixtureBelief,after:MixtureBel
   const show=(log:number)=>Math.exp(log)>=.001 && Math.exp(log)<.999 ? short(100*Math.exp(log))+"%" : weight(log)
   const from=show(before.components[i].logWeight), to=show(after.components[i].logWeight)
   return <>
-    {wider && <p>This load increased uncertainty about the block’s average grade. Estimates under different survey assumptions can move apart or change in weight even as each individual estimate becomes more precise.</p>}
+    {wider && <p>This observation increased uncertainty about the block’s average grade. Estimates under different survey assumptions can move apart or change in weight even as each individual estimate becomes more precise.</p>}
     {largest>0 && from!==to && <p>The observation gave more support to “{names[i]}”. Its probability rose from {from} to {to}.</p>}
   </>
 }
@@ -157,7 +157,7 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
     <div className="transport">
       <div><strong>Operation {t} of {last}</strong><div role="status">{status}</div></div>
       <div className="controls">
-        <button aria-label="First" title="Return to the survey before any loads were taken" disabled={!t} onClick={()=>seek(0)}>│◀</button>
+        <button aria-label="First" title="Return to the survey before the first operation" disabled={!t} onClick={()=>seek(0)}>│◀</button>
         <button aria-label="Previous" title="Go back one operation" disabled={!t} onClick={()=>seek(t-1)}>◀</button>
         <button className="primary" title={cursor.playing||starting?"Pause at the current operation":"Play recorded decisions"} disabled={t===last || (!result && !starting)} aria-label={cursor.playing||starting?"Pause playback":"Play"}
           onClick={()=>{
@@ -191,10 +191,10 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
             <div><dt>Observed grade</dt><dd>{short(op.observedMeanGrade)} g/t</dd></div>
             <div><dt>Reward from {fmt(q)} t</dt><dd>{grams(op.reward)} g</dd></div>
           </dl>
-        </>:<p>The survey estimates each block’s average grade. Watch where the strategy digs and how the measured load changes that estimate.</p>}
+        </>:<p>The survey estimates each block’s average grade. Watch where the strategy digs and how the measured grade changes that estimate.</p>}
         {op && <div className="note">
           Before digging, the estimated average for this block was {short(beliefMean(op.beliefBefore),4)} g/t.
-          After measuring this load, the estimate is {short(beliefMean(op.beliefAfter),4)} g/t. Reward counts grams in the rock before processing.
+          After this extraction, the estimate is {short(beliefMean(op.beliefAfter),4)} g/t. Reward counts grams in the rock before processing.
           {op.observedMeanGrade<0 && " A negative grade is a mathematical outcome of the model. Real mineral content cannot be negative."}
           {op.beliefBefore.kind==="mixture" && op.beliefAfter.kind==="mixture" &&
             <Reliability before={op.beliefBefore} after={op.beliefAfter} names={chosen!.hypotheses.map(h=>h.name)}/>}
@@ -206,9 +206,9 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
             rows={previous.blocks.flatMap((b,i)=>b.extractionCount>=config.blocks[i].extractionCapacity?[]:[
               [config.blocks[i].name+(b.id===selected?" · chosen":""),id==="random"?"Equal":fmt(id==="greedy"?beliefMean(b.currentMeanGradeBelief):decision.sampledMeans?.[b.id])]
             ])}/>
-          <p className="note">{id==="random"?"Each block listed could supply a full load.":"If the highest values tie exactly, each tied block has an equal chance."} {decision.sampledMeans && "A draw is a possible block average before digging. The observed grade comes from the load taken afterwards."}</p>
+          <p className="note">{id==="random"?"Each block listed had enough rock for this operation.":"If the highest values tie exactly, each tied block has an equal chance."} {decision.sampledMeans && "A draw is a possible block average before digging. The observed grade is measured after extraction."}</p>
         </div></details>}
-        {t===last && result?.details && <p>Stopped · {{budget:"Operation limit reached",reserves:"No block can supply another full load",both:"Operation limit reached and no full loads remain"}[result.replications[0].outcomes[id].stopReason]} <button onClick={interpret}>Interpret results →</button></p>}
+        {t===last && result?.details && <p>Stopped · {{budget:"Operation limit reached",reserves:"No block has enough rock for another operation",both:"Operation limit reached and no further extraction possible"}[result.replications[0].outcomes[id].stopReason]} <button onClick={interpret}>Interpret results →</button></p>}
       </div>
       <div className="reserves">
         <div className="between"><h3>Rock remaining</h3>
@@ -221,10 +221,14 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
           return <button key={b.id} aria-pressed={positions.includes(i)} onClick={()=>{pin(b.id);change("Beliefs")}}>
             <strong>{b.name}</strong>{b.id===selected && " · chosen"}{positions.includes(i) && " · shown"}
             <span className="track" aria-hidden="true"><i style={{width:width(q*used)}}/><span style={{width:width(q*left)}}/><b style={{width:width(residual)}}/></span>
-            {used} {used===1?"load":"loads"} taken · {left} full {left===1?"load":"loads"} left · {fmt(left*q+residual)} t left{residual>0 && " · "+fmt(residual)+" t below load size"}
+            <span>Operations · {used} completed · {left} remaining</span><br/>
+            {fmt(left*q+residual)} t left{residual>0 && " · "+fmt(residual)+" t left over after all possible operations"}
           </button>
         })}</div>
-        <p className="note">Select a block to inspect it. Ochre shows rock taken, green shows full loads available and charcoal marks leftovers below load size.</p>
+        <p className="note">Select a block to inspect it. Orange shows rock extracted, green shows usable rock and grey marks too little rock for another operation.</p>
+        <details><summary>How remaining operations are counted</summary><div className="annotation">
+          <p>Each block’s remaining rock can support one operation per {fmt(q)} {q===1?"tonne":"tonnes"}. Grey marks rock below that amount. You cannot combine leftovers from different blocks. The timeline shows the overall limit, which may be lower than the combined capacity.</p>
+        </div></details>
       </div>
       <div className="evidence">
         <div className="switches" role="group" aria-label="Chart">
@@ -274,7 +278,7 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
                   <p>True block average {fmt(truth.trueMeanByBlock[b.id])} g/t · Absolute error {fmt(Math.abs(beliefMean(to)-truth.trueMeanByBlock[b.id]))} g/t.
                     The error is the distance from the current estimate to the true average, which the strategy cannot see.</p>
                   {to.kind==="mixture" && from.kind==="mixture" && <>
-                    <p>For each load taken here, compare how well each survey hypothesis predicted its grade. The two time columns show probabilities. The last two columns describe the current estimate under each hypothesis.</p>
+                    <p>For each extraction here, compare how well each survey hypothesis predicted its grade. The two time columns show probabilities. The last two columns describe the current estimate under each hypothesis.</p>
                     <Table label="Hypothesis changes" heads={["Hypothesis",...labels,"Mean g/t","Variance (g/t)²"]} rows={to.components.map((c,k)=>[
                       b.hypotheses[k].name,weight(from.components[k].logWeight),weight(c.logWeight),fmt(c.distribution.mean),fmt(c.distribution.variance)
                     ])}/>
@@ -293,7 +297,7 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
         </>:<>
           {detail && result && progression(detail,t,result,view)}
           <p>{view==="RMSE"?"Root mean square error (RMSE) measures how far estimates are from the true block averages. It gives more weight to large errors. Each block counts equally, even if untouched. A smaller error need not yield more mineral.":
-            view==="Regret"?"Pseudo-regret is the gap in expected grams between the best possible plan and these choices at the same operation count. The gap can shrink if the strategy takes richer rock later.":"Realized reward counts mineral in the rock before processing. Expected reward uses the true average grades for the same choices. The oracle chooses the best available blocks using those averages. A rich load can lift the realized total above this benchmark."}</p>
+            view==="Regret"?"Pseudo-regret is the gap in expected grams between the best possible plan and these choices at the same operation count. The gap can shrink if the strategy takes richer rock later.":"Realized reward counts mineral in the rock before processing. Expected reward uses the true average grades for the same choices. The oracle chooses the best available blocks using those averages. An unusually high grade can lift the realized total above this benchmark."}</p>
         </>}
       </div>
     </div>
@@ -301,7 +305,7 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
       <div key={label}><dt>{label}</dt><dd>{unit==="g"?grams(value):short(value,4)} {unit}</dd></div>)}</dl>
     <details>
       <summary>Recorded values through operation {t}</summary><div className="annotation">
-      <p>Playback reads the saved decisions and grades. The operation budget can end the run while full loads remain. Reward is the simulated mineral content of the rock before processing. The oracle uses hidden block averages to find the highest expected reward within the same limits.</p>
+      <p>Playback reads the saved decisions and grades. The operation budget can end the run while usable rock remains. Reward is the simulated mineral content of the rock before processing. The oracle uses hidden block averages to find the highest expected reward within the same limits.</p>
       {op && <p>Observed {fmt(op.observedMeanGrade)} g/t · Reward {q} × {fmt(op.observedMeanGrade)} ≈ {fmt(op.reward)} g</p>}
       <Table label="Cumulative values" heads={["Measure","Value"]} rows={metrics.map(([label,value,unit])=>[label,fmt(value)+" "+unit])}/>
     </div></details>

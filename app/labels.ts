@@ -1,6 +1,6 @@
 export const names = { random:"Random", greedy:"Greedy", standardTS:"Standard TS", hierarchicalTS:"Hierarchical TS" }
 export const rules = {
-  random:"Every block with enough rock for a full load has the same chance of being chosen. Past grades do not affect the choice.",
+  random:"Every block with enough rock for one operation has the same chance of being chosen. Past grades do not affect the choice.",
   greedy:"Compare the current estimates of average grade for blocks with enough rock. Choose the highest estimate.",
   standardTS:"For each available block, Thompson sampling (TS) draws a possible average grade from its current bell curve. The highest draw determines the choice.",
   hierarchicalTS:"For each available block, sample a level of survey reliability using its current probability, then draw a possible average grade under that assumption. Choose the highest draw.",

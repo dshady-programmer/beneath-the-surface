@@ -40,3 +40,5 @@ Present the decision before terminology. Briefings use active reserves, estimate
 ### Supplementary explanations
 
 Keep decision controls, units, validation errors, warnings and capacity visible. Group technical explanations by the decision they support. Native details and summary elements provide keyboard operation and expanded state. A shared inset under the heading uses a light warm wash, reduced padding on phones and a chevron that follows the open state. Keep disclosures independent and closed initially. If the belief plot cannot be resolved, surface the numerical fallback immediately. Use body type for the scenario question in Explore further.
+
+Reserve displays distinguish operations from tonnes. Use the shared padded summary with 4 px corners and a 6 px gap before the lighter inset. Keep the chevron aligned in both states.

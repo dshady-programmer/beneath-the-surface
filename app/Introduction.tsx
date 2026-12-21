@@ -34,8 +34,8 @@ export function Introduction({brief,showBrief,configure,start}:{
       <div>
         <h1>Beneath the Surface</h1>
         <p className="lead">An interactive exploration of Bayesian decision-making under geological uncertainty</p>
-        <p>Where should you dig next? A survey suggests which area of the mine holds more valuable mineral per tonne. Each area is called a block. You only learn what a load contains after you take it.</p>
-        <p>With only so many loads to take, when is it worth trying another block? Compare four strategies and see how each new measurement changes the estimates.</p>
+        <p>Where should you dig next? A survey suggests which area of the mine holds more valuable mineral per tonne. Each area is called a block. You learn the grade of the extracted rock only after digging.</p>
+        <p>With a limited number of operations, when is it worth trying another block? Compare four strategies and see how each new measurement changes the estimates.</p>
         <div className="row">
           <button className="primary" onClick={()=>showBrief(true)}>Quick start →</button>
           <button onClick={configure}>Configure experiment</button>
@@ -54,14 +54,14 @@ export function Introduction({brief,showBrief,configure,start}:{
     <section className="primer">
       <h2>What can one extraction tell you?</h2>
       <p><strong>Grade</strong> is the concentration of a valuable mineral or element in rock. Here we express it in grams per tonne (g/t).
-        A {scenario.tonnes}-tonne load at {a.mean} g/t contains <strong>{Number(scenario.tonnes)*Number(a.mean)} grams</strong> of mineral.
+        For example, {scenario.tonnes} tonnes of rock at {a.mean} g/t contain <strong>{Number(scenario.tonnes)*Number(a.mean)} grams</strong> of mineral.
         The simulation counts the mineral in the rock. It does not model how much processing would recover.</p>
-      <p>Loads from the same block can differ. <strong>Bayesian learning</strong> uses each measured grade to update what you believe about the block’s unknown average.
+      <p>Grade can vary within a block. <strong>Bayesian learning</strong> uses each measured grade to update what you believe about the block’s unknown average.
         Do you <em>exploit</em> the most promising block or <em>explore</em> another one?</p>
     </section>
     <h2>Four ways to choose</h2>
     <div className="approaches">
-      <div><h3>Random</h3>Give each block with enough rock for a full load an equal chance.</div>
+      <div><h3>Random</h3>Give each block with enough rock for one operation an equal chance.</div>
       <div><h3>Greedy</h3>Among blocks with enough rock, choose the one with the highest estimated average grade.</div>
       <div><h3>Standard TS</h3>Thompson sampling (TS) draws a possible average grade for each available block and picks the highest draw.</div>
       <div><h3>Hierarchical TS</h3>For each available block, first sample how reliable its survey estimate might be. Then draw and compare possible averages as in Standard TS.</div>

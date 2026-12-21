@@ -20,7 +20,7 @@ export function Diagnostics({items}:{items:readonly Diagnostic[]}) {
   return <section><h2>Failure diagnostics</h2><p>Open a failed run to find the last valid step and the settings to check. If any strategy fails, that run is excluded for all four strategies.</p>{items.slice(0,limit).map((f,i)=><details key={i}>
     <summary className="error">{f.replicationIndex===undefined?"Experiment":"Simulation "+(f.replicationIndex+1)} · {f.stage} · {f.code}</summary><div className="annotation">
     <p>{f.quantity}</p><p>{f.code==="summary"?"Check for extremely large outcomes. Their average or spread may be too large to calculate reliably.":
-      f.code==="evidence"?"Check the gap between the survey estimate and the true average, then review how much variation you allowed in the survey and load grades.":f.suggestion}</p>
+      f.code==="evidence"?"Check the gap between the survey estimate and the true average, then review how much variation you allowed in the survey and observed grades.":f.suggestion}</p>
     {f.strategyId && <p>{names[f.strategyId]} · Attempted operation {f.operationNumber} · Last valid operation {f.lastSuccessfulOperation}</p>}
     {f.blockId && <p>{f.blockName} ({f.blockId}) · Observation variance {fmt(f.observationVariance)} (g/t)²</p>}
     {f.hypothesisId && <p>{f.hypothesisName} ({f.hypothesisId}) · Hypothesis variance {fmt(f.hypothesisVariance)} (g/t)²</p>}
@@ -50,7 +50,7 @@ export function Repeated({result}:{result:ExperimentResult}) {
     <p>Each block offers the same sequence of grades to all four strategies. Their choices determine which grades they see. Every point on the chart averages the same successful runs.</p>
     <div className="switches">{(Object.keys(metrics) as (keyof typeof metrics)[]).map(k=>
       <button aria-pressed={k===metric} key={k} onClick={()=>pick(k)}>{metrics[k]} (g)</button>)}</div>
-    <p>{metric==="realizedReward"?"Realized reward adds up the mineral contained in the rock taken, before any processing. Each load contributes its tonnes multiplied by its measured grade.":
+    <p>{metric==="realizedReward"?"Realized reward adds up the mineral contained in the rock taken, before any processing. For each operation, multiply tonnes extracted by measured grade.":
       metric==="expectedAllocationReward"?"Expected allocation reward uses each block’s true average grade for the tonnes taken there. The oracle shows the best expected total possible under the same limits.":
       "Pseudo-regret measures expected grams forgone compared with the best plan that knows the true average grades. Smaller values mean the choices came closer to that plan."}</p>
     <Table label={metrics[metric]+" in grams"} heads={headers} rows={STRATEGIES.map(id=>[names[id],...stats(summaries[id][metric]),summaries[id].count])}/>
@@ -100,9 +100,9 @@ export function Interpret({run,repeat,customize}:{run:Run,repeat:()=>void,custom
   // Pick the block whose allocation varied most across strategies. This
   // illustrates what actually differed without claiming that it caused a win.
   const ranges=draft.blocks.map((block,i)=>{
-    const loads=STRATEGIES.map(key=>summary?.[key].allocations[i].meanOperations??0)
-    const high=Math.max(...loads),low=Math.min(...loads)
-    return {block,high,low,spread:high-low,more:names[STRATEGIES[loads.indexOf(high)]],less:names[STRATEGIES[loads.indexOf(low)]]}
+    const operationCounts=STRATEGIES.map(key=>summary?.[key].allocations[i].meanOperations??0)
+    const high=Math.max(...operationCounts),low=Math.min(...operationCounts)
+    return {block,high,low,spread:high-low,more:names[STRATEGIES[operationCounts.indexOf(high)]],less:names[STRATEGIES[operationCounts.indexOf(low)]]}
   })
   const focus=ranges.sort((a,b)=>b.spread-a.spread)[0]
   return <article className="reading results"><h1>Interpret the evidence</h1>
@@ -127,16 +127,16 @@ export function Interpret({run,repeat,customize}:{run:Run,repeat:()=>void,custom
           rows={STRATEGIES.map(k=>[names[k],grams(summary[k].realizedReward.mean),grams(summary[k].pseudoRegret.mean),
             ...(repeated?[fmt(summary[k][metric].sampleSD),fmt(summary[k][metric].estimatedSE),count]:[])])}/>
         <details><summary>How reward and pseudo-regret differ</summary><div className="annotation">
-          <p>Reward uses the grade of each load. To assess the choices, multiply tonnes from each block by its true average grade instead. Pseudo-regret compares this expected total with the best possible expected total under the same limits.</p>
+          <p>Reward uses the grade observed at each extraction. To assess the choices, multiply tonnes from each block by its true average grade instead. Pseudo-regret compares this expected total with the best possible expected total under the same limits.</p>
           <p>Reward and regret are shown to two decimals. Rankings use unrounded values.{repeated && " SD and SE refer to "+metrics[metric].toLowerCase()+"."}</p>
         </div></details>
       </section>
       <section><h2>What do the results tell us?</h2>
         <p>{leaders.map(k=>names[k]).join(", ")} {leaders.length>1?"shared":"recorded"} the {lower?"lowest":"highest"} {repeated?"mean ":""}{metrics[metric].toLowerCase()} here at {grams(best)} g.</p>
-        <p>{focus.spread>0?<>{focus.more} took {fmt(focus.high)} {focus.high===1?"load":"loads"} from {focus.block.name}{repeated?" on average":""}, compared with {fmt(focus.low)} for {focus.less}.
-          Each strategy saw grades only where it dug. A particularly rich load can raise reward even when another plan had a higher expected total.</>:
-          (repeated?"For each block, the strategies took the same number of loads on average. Individual runs can still differ.":"For each block, all four strategies took the same number of loads. They may have taken them in different orders.")}</p>
-        <p>{repeated?"In Execute, compare average loads by block with mean reward and pseudo-regret. Averages do not show the order of choices in any one run.":<>Return to Execute. {story.watch}</>}</p>
+        <p>{focus.spread>0?<>{focus.more} completed {fmt(focus.high)} {focus.high===1?"operation":"operations"} in {focus.block.name}{repeated?" on average":""}, compared with {fmt(focus.low)} for {focus.less}.
+          Each strategy saw grades only where it dug. A particularly high measured grade can raise reward even when another plan had a higher expected total.</>:
+          (repeated?"For each block, the strategies completed the same number of operations on average. Individual runs can still differ.":"For each block, all four strategies completed the same number of operations. They may have visited blocks in different orders.")}</p>
+        <p>{repeated?"In Execute, compare mean operations per block with mean reward and pseudo-regret. Averages do not show the order of choices in any one run.":<>Return to Execute. {story.watch}</>}</p>
       </section>
       <section><h2>How reliable are these results?</h2>
         {repeated?<><p>These results apply to this scenario. A different survey or operation budget could change the ranking.</p>
@@ -178,13 +178,13 @@ function Comparison({result,candidate,reference}:{result:ExperimentResult,candid
       ...fields.map((key,i)=>[metrics[key]+" (g)",grams(a[key].mean),grams(b[key].mean),signed(differences[i].mean)]),
       ["Estimation RMSE (g/t)",fmt(a.rmse?.mean),fmt(b.rmse?.mean),a.rmse&&b.rmse?fmt(a.rmse.mean-b.rmse.mean):"Unavailable"]
     ]}/>
-    <h3>Where the loads came from</h3>
-    <p>Change shows how much more or less the candidate took from each block than the reference. Share is the percentage of loads from that block. Its change is measured in percentage points (pp).</p>
+    <h3>Operations and tonnes by block</h3>
+    <p>Change compares the candidate with the reference. Share is the percentage of all operations carried out in that block. Its change is measured in percentage points (pp).</p>
     <Table label="Allocation differences" heads={["Mean by block",...title,"Change"]} rows={blocks.flatMap((block,i)=>{
       const x=a.allocations[i],y=b.allocations[i]
       const share=(n:number)=>100*n/a.meanOperations
       return [
-        [block.name+" · loads",grams(x.meanOperations),grams(y.meanOperations),signed(shifts[i])],
+        [block.name+" · operations",grams(x.meanOperations),grams(y.meanOperations),signed(shifts[i])],
         [block.name+" · tonnes",grams(x.meanTonnes),grams(y.meanTonnes),signed(y.meanTonnes-x.meanTonnes)],
         [block.name+" · share",grams(share(x.meanOperations))+"%",grams(share(y.meanOperations))+"%",signed(share(shifts[i]))+" pp"]
       ]
@@ -195,7 +195,7 @@ function Comparison({result,candidate,reference}:{result:ExperimentResult,candid
     <h3>What changed between the strategies?</h3>
     <p>{names[candidate]} {reward.mean===0?"matched the average realized reward of": "averaged "+(Math.abs(reward.mean)<.005?"less than 0.005":grams(Math.abs(reward.mean)))+" g "+(reward.mean>0?"more":"less")+" in realized reward per simulation than"} {names[reference]}.
       {reward.estimatedSE===null?" One pair cannot tell us how variable that difference is.":" The paired standard error of this difference was "+fmt(reward.estimatedSE)+" g."}</p>
-    <p>{movement===0?"Both strategies took the same average number of loads from each block.":names[candidate]+" took "+fmt(Math.abs(movement))+(movement>0?" more":" fewer")+(Math.abs(movement)===1?" load":" loads")+" on average from "+blocks[largest].name+"."} The grades of individual loads also matter. These results apply to this experiment.</p>
+    <p>{movement===0?"Both strategies averaged the same number of operations in each block.":names[candidate]+" completed "+fmt(Math.abs(movement))+(movement>0?" more":" fewer")+(Math.abs(movement)===1?" operation":" operations")+" on average in "+blocks[largest].name+"."} The measured grades also matter. These results apply to this experiment.</p>
     <details><summary>How are these differences calculated?</summary><div className="annotation">
       <p>Within each run, subtract reference from candidate for rewards and candidate from reference for pseudo-regret. For estimation error, subtract the candidate’s mean RMSE from the reference’s. Lower regret and error are better. Allocation uses candidate minus reference. A change from 20% to 25% adds 5 percentage points.</p>
       <p>For reward and regret, average the paired differences. Their sample SD describes how they vary between runs. Divide that SD by the square root of the number of successful pairs to obtain the paired SE. This keeps the shared observations in the comparison. At least two pairs are required to estimate uncertainty.</p>

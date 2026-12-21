@@ -182,7 +182,7 @@ export default function App() {
         {(!single || (!active && !result?.details && !result?.incomplete)) && <p role="status"><strong>{active?(paused?"Execution paused":"Computing…"):result?"Finished":progress.status==="failed"?"Experiment stopped":"Cancelled"}</strong>{(!result || progress.failed>0) && <> · {progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</>}</p>}
         {(result || (single && active)) && progress.failed===0 && <details><summary>{single?"Work details":"Completed work"}{!single && <> · {fmt(progress.generated)} observations and {fmt(progress.operations)} operations</>}</summary><div className="annotation">
           {!active && <p>{progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</p>}
-          <p>Planned {fmt(progress.totalObservations)} load grades and {fmt(progress.totalOperations)} extractions in total. Each simulation runs all four strategies.</p>
+          <p>Planned {fmt(progress.totalObservations)} grade observations and {fmt(progress.totalOperations)} extractions in total. Each simulation runs all four strategies.</p>
         </div></details>}
         </div>
         {((!result && (!single || !active))||progress.failed>0) && <>

@@ -4,10 +4,10 @@ Peter Erinfolami’s Probability for AI laboratory explores extraction under geo
 
 ## Start an investigation
 
-1. Read **Introduction**. A block is an area of the mine. Each operation takes a fixed load of rock from one block and reveals its grade. Grade is the concentration of a valuable mineral or element, expressed here in grams per tonne of rock (g/t). The simulation counts grams in the rock before processing. It does not estimate the amount recovered.
+1. Read **Introduction**. A block is an area of the mine. Each operation takes a fixed number of tonnes of rock from one block and reveals its grade. Grade is the concentration of a valuable mineral or element, expressed here in grams per tonne of rock (g/t). The simulation counts grams in the rock before processing. It does not estimate the amount recovered.
 2. **Quick start** opens a briefing for the misleading survey. Select Make a prediction or Run without prediction. The example uses one run with the specified Normal baseline and preserves your custom draft. Seed 42 is for teaching.
 3. Alternatively, open **Experiment → Configure**. Choose a scenario. Read Original scenario settings, edit a draft or run directly.
-   Configure keeps the controls, units, capacity, invalid entries and warnings visible. Select **Load size, limits and capacity** for the full-load calculation or **Random seed and reproducibility** for replay guidance. **How the two starting beliefs compare** explains matching. At the block editor, open **How load grades vary** or **How survey reliability and weights affect learning**. Press Enter or Space on a focused heading to show or hide its explanation.
+   Configure keeps the controls, units, capacity, invalid entries and warnings visible. Select **Tonnes per operation and capacity** for the maximum number of operations or **Random seed and reproducibility** for replay guidance. **How the two starting beliefs compare** explains matching. At the block editor, open **How observed grades vary** or **How survey reliability and weights affect learning**. Press Enter or Space on a focused heading to show or hide its explanation.
 4. **Predict** records a metric, strategy, confidence from 0 through 100 and rationale. Skip to run without one. Changing an input clears an unsubmitted prediction. A submitted prediction stays with its execution. These exercises are separate from the owner's research predictions.
 5. **Execute** runs all four campaigns. **Interpret** shows final outcomes and a question to consider. An early visit asks before revealing the outcome. Once you reach the end or accept the prompt, rewinding never asks again for that experiment.
 
@@ -50,7 +50,7 @@ Moment matching gives Random's diagnostic Normal, Greedy and Standard TS the mix
 
 | Strategy | How a feasible block is chosen |
 |---|---|
-| Random | Give each block that can supply a full load an equal chance. Belief updates support inspection only. |
+| Random | Give each block that can support one operation an equal chance. Belief updates support inspection only. |
 | Greedy | Highest current Normal posterior mean. |
 | Standard TS | Highest sampled mean from the feasible Normal beliefs. |
 | Hierarchical TS | Sample one hypothesis and then one mean per feasible block. Take the highest sampled mean. |
@@ -67,7 +67,7 @@ Use Beliefs, Outcomes, Regret and RMSE to change figures. Expand View numerical 
 
 ## Read outcomes
 
-For each load, multiply its measured grade by its mass in tonnes. Add the results to obtain realized reward R. Replace the measured grades with the true block averages for the same loads to get expected allocation reward M. The oracle uses the true averages to find the best expected total O for that many loads. Pseudo-regret G is the gap O − M. It can decrease as the strategy catches up. A particularly rich load can put R above O. The Normal model allows negative grades, which are mathematical outcomes without a physical interpretation. Physical grade times tonnage gives grams of contained mineral before processing, with no profit objective.
+For each operation, multiply the measured grade by the tonnes extracted. Add the results to obtain realized reward R. Replace the measured grades with the true block averages for the same operations to get expected allocation reward M. The oracle uses the true averages to find the best expected total O for that many operations. Pseudo-regret G is the gap O − M. It can decrease as the strategy catches up. An unusually high grade can put R above O. The Normal model allows negative grades, which are mathematical outcomes without a physical interpretation. Physical grade times tonnage gives grams of contained mineral before processing, with no profit objective.
 
 RMSE measures how closely estimated means match truth across all blocks, including inactive, unvisited and depleted blocks. Zero is exact agreement. Try the three estimate sets against truth (2, 5, 3) in Mathematics. They give about 1.0847, 1.0392 and 0.2708 g/t. Better estimates need not lead to more contained mineral.
 

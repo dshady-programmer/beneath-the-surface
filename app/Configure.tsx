@@ -11,8 +11,8 @@ import type { Draft, Prediction } from "./scenarios.ts"
 export function Settings({draft}:{draft:Draft}) {
   const {prepared}=inspect(draft)
   return <><p>{presets[draft.origin]?.name ?? "Custom"} · {draft.budget} operations · {draft.tonnes} t each · Seed <code>{draft.seed}</code> · {draft.replications} {numeric(draft.replications)===1?"simulation":"simulations"} · {draft.matched?"Normal spread matched to the mixture":"Normal spread entered separately"}</p>
-    {prepared.valid && <p>Load grades vary around the true mean, which is hidden from all four strategies. The survey mean is the starting estimate. Variances are in (g/t)².</p>}
-    {prepared.valid && <Table label="Scenario inputs" heads={["Block","True mean (g/t)","Survey mean (g/t)","Normal prior variance","Observation variance","Full loads","Hypotheses (weight × variance)"]}
+    {prepared.valid && <p>Observed grades vary around the true mean, which is hidden from all four strategies. The survey mean is the starting estimate. Variances are in (g/t)².</p>}
+    {prepared.valid && <Table label="Scenario inputs" heads={["Block","True mean (g/t)","Survey mean (g/t)","Normal prior variance","Observation variance","Maximum operations","Hypotheses (weight × variance)"]}
       rows={prepared.config.blocks.map(b=>[b.name,fmt(prepared.truth.trueMeanByBlock[b.id]),fmt(b.priorMeanGradeBelief.mean),
         fmt(b.priorMeanGradeBelief.variance),fmt(b.observationVariance),b.extractionCapacity,
         b.hypotheses.map(h=>h.name+" "+fmt(h.weight)+" × "+fmt(h.variance)).join(", ")])}/>}</>
@@ -29,12 +29,12 @@ function inputHelp(message:string) {
     .replace("Enter a finite nonnegative weight.", "Enter a number between 0 and 1 for this hypothesis.")
     .replace("Give at least one hypothesis positive weight.", "Give at least one hypothesis a weight greater than zero.")
     .replace("Adjust weights to sum to 1 within 1e-10.", "Adjust weights so their total is 1, allowing a rounding difference of 10⁻¹⁰.")
-    .replace("Provide enough ore for at least one extraction.", "Increase one block’s reserve or reduce tonnes per operation so one block can supply a full load.")
-    .replace("This block cannot supply one full operation.", "This block has too little rock for a full load and will be skipped.")
-    .replace("Reserves will run out before the budget.", "The full loads will run out before the operation limit is reached.")
+    .replace("Provide enough ore for at least one extraction.", "Increase one block’s reserve or reduce tonnes per operation so at least one operation is possible.")
+    .replace("This block cannot supply one full operation.", "This block has too little rock for one operation and will be skipped.")
+    .replace("Reserves will run out before the budget.", "Available rock supports fewer operations than the budget allows.")
     .replace("Reduce grade magnitude or tonnage to keep reward differences finite.", "The rewards are too large to compare. Reduce the size of the true mean grade or the tonnes per operation.")
     .replace("Predictive calculation exceeds numeric range. Rescale grades and variances.", "These grades are too far apart for a reliable calculation. Check the survey estimate, true mean and variances.")
-    .replace("to shorten observation streams", "to generate fewer load grades")
+    .replace("to shorten observation streams", "to generate fewer grade observations")
     .replace("Reduce replications or total extraction capacity", "Reduce the number of simulations or the available tonnes")
     .replace("Reduce the budget or replications to run fewer operations across all four campaigns", "Reduce the operation budget or number of simulations to run fewer operations across the four strategies")
 }
@@ -86,7 +86,7 @@ export function Configure({draft,edit,predict,start}:Props) {
   const variance="variance (g/t)²"
   const ready=prepared.valid?prepared.config.blocks[i]:null
   const q=numeric(draft.tonnes)
-  // Capacity is calculated separately for each block. A partial load
+  // Capacity is calculated separately for each block. Leftover rock
   // cannot be pooled with the remainder of a different block.
   const capacity=prepared.valid?prepared.config.totalExtractionCapacity:0
   const available=prepared.valid?prepared.config.blocks.reduce((sum,b)=>sum+b.reserveTonnes,0):0
@@ -112,10 +112,10 @@ export function Configure({draft,edit,predict,start}:Props) {
       {field("Random seed","settings.seed",draft.seed,x=>edit({...draft,seed:x}))}
       {field("Simulations (1–1,000)","settings.replications",draft.replications,x=>edit({...draft,replications:x}))}
     </div>
-    <p className="note">One operation takes a full load from one block. Choose one simulation for playback or several to compare runs.</p>
-    <details><summary>Load size, limits and capacity</summary><div className="annotation">
-      <p>The budget limits the loads each strategy can take. Use whole tonnes, up to 100,000 per load and 1,000,000 per block. Larger loads use up reserves faster.</p>
-      <p>Divide each block’s available tonnes by the load size and round down. Leftovers from different blocks cannot be combined. Each strategy starts with its own copy of the same reserves.</p>
+    <p className="note">Each operation extracts a fixed number of tonnes from one block. Choose one simulation for playback or several to compare runs.</p>
+    <details><summary>Tonnes per operation and capacity</summary><div className="annotation">
+      <p>The budget limits how many operations each strategy can complete. Use whole tonnes, up to 100,000 per operation and 1,000,000 per block. Taking more tonnes per operation uses up reserves faster.</p>
+      <p>Divide each block’s available tonnes by the tonnes per operation and round down. This gives the maximum operations that block supports before applying the budget. Leftovers from different blocks cannot be combined. Each strategy starts with its own copy of the same reserves.</p>
     </div></details>
     <details><summary>Random seed and reproducibility</summary><div className="annotation"><p>A random seed allows you to reproduce an experiment. Keeping the same seed and configuration produces the same simulation results. Change the seed to explore a different realization of the same scenario.</p>
       <p>Use a whole number from 0 to 4,294,967,295. To compare one change, keep the same blocks in the same order. Recreating a block can change the random draws even if you reuse its name.</p></div></details>
@@ -128,13 +128,13 @@ export function Configure({draft,edit,predict,start}:Props) {
     <div className="panel" id="config.blocks" tabIndex={-1}>
       <strong aria-live="polite">{statuses.filter(s=>s==="Ready").length} of {statuses.length} {statuses.length===1?"block":"blocks"} ready{errors.length>0 && <> · {errors.length} {errors.length===1?"error":"errors"}</>}{warnings.length>0 && <> · {warnings.length} {warnings.length===1?"warning":"warnings"}</>}</strong>
       {prepared.valid && <div className="capacity">
-        <p>Available rock · <strong>{fmt(available)} {available===1?"tonne":"tonnes"}</strong> · {fmt(capacity)} full {capacity===1?"extraction":"extractions"} of {fmt(q)} {q===1?"tonne":"tonnes"}</p>
-        {residual>0 && <p>{fmt(residual)} {residual===1?"tonne":"tonnes"} cannot be extracted. Only {fmt(capacity*q)} tonnes fit into full loads.</p>}
+        <p>Available rock · <strong>{fmt(available)} {available===1?"tonne":"tonnes"}</strong> · {fmt(capacity)} possible {capacity===1?"operation":"operations"} at {fmt(q)} {q===1?"tonne":"tonnes"}</p>
+        {residual>0 && <p>{fmt(residual)} {residual===1?"tonne":"tonnes"} cannot be extracted. The blocks can supply {fmt(capacity*q)} {capacity*q===1?"tonne":"tonnes"} in whole operations.</p>}
         <p>Per strategy · <strong>{fmt(planned*q)} {planned*q===1?"tonne":"tonnes"} in {fmt(planned)} {planned===1?"operation":"operations"}</strong> per simulation</p>
       </div>}
       {errors.map((e,j)=><div key={j}><button className="error link" onClick={()=>jump(e.field)}>{draft.blocks[owner(e.field)]?.name && draft.blocks[owner(e.field)].name+" · "}{inputHelp(e.message)}</button></div>)}
       {gradeWarnings.length>0 && <p className="warning">The Normal model allows negative grades. Real mineral concentrations cannot be negative.<br/>
-        Estimated chance of a negative grade per load · {gradeWarnings.map(issue=>{
+        Estimated chance of a negative grade per operation · {gradeWarnings.map(issue=>{
           const index=owner(issue.field)
           const probability=issue.message.match(/[\d.]+%/)?.[0]
           return (index+1)+". "+(draft.blocks[index]?.name||"Unnamed")+" "+(probability??issue.message)
@@ -160,13 +160,13 @@ export function Configure({draft,edit,predict,start}:Props) {
         {field("Reserve (t)",path+".reserveTonnes",b.reserve,x=>mutate((_,b)=>b.reserve=x))}
         {field("Observation "+variance,path+".observationVariance",b.noise,x=>mutate((_,b)=>b.noise=x))}
       </div>
-      <p className="note">Reserve is the available rock in tonnes (t). Observation variance measures how much grades vary between loads.</p>
-      <details><summary>How load grades vary</summary><div className="annotation">
-        <p>Grade is the concentration of valuable mineral in grams per tonne (g/t). Two loads of equal size from this block can have different grades. More variation makes one load less informative about the block’s average.</p>
+      <p className="note">Reserve is the available rock in tonnes (t). Observation variance measures how much grades vary between extractions.</p>
+      <details><summary>How observed grades vary</summary><div className="annotation">
+        <p>Grade is the concentration of valuable mineral in grams per tonne (g/t). Equal amounts of rock from this block can have different grades. More variation makes one measurement less informative about the block’s average.</p>
         <p>Enter variances from 10⁻¹² to 10¹² (g/t)² inclusive. The square root of variance is the standard deviation (SD), in g/t.</p>
       </div></details>
       <details><summary>Reveal or edit the simulated true mean</summary><div className="annotation">
-        <p>The true mean is the fixed average around which individual load grades vary. Changing it affects simulated loads and the benchmark for decisions. The strategies cannot see it.</p>
+        <p>The true mean is the fixed average around which observed grades vary. Changing it affects simulated grades and the benchmark for decisions. The strategies cannot see it.</p>
         {field("True mean grade (g/t)",truthPath(b.id),b.truth,x=>mutate((_,b)=>b.truth=x))}
       </div></details>
       <h3>Survey estimates</h3>
@@ -176,8 +176,8 @@ export function Configure({draft,edit,predict,start}:Props) {
       </div>
       <p className="note">The prior mean is the survey’s estimate of average grade. Prior variance measures your uncertainty about that estimate.</p>
       <details><summary>How survey reliability and weights affect learning</summary><div className="annotation">
-        <p>Each hypothesis starts at the same survey mean. A smaller variance expresses more trust in that estimate. A larger variance gives the next load more influence.</p>
-        <p>Hierarchical Thompson sampling updates these probabilities after each load from this block. Zero weight stays at zero. A rounding difference up to 10⁻¹⁰ is allowed in the total.</p>
+        <p>Each hypothesis starts at the same survey mean. A smaller variance expresses more trust in that estimate. A larger variance gives the next observation more influence.</p>
+        <p>Hierarchical Thompson sampling updates these probabilities after each extraction from this block. Zero weight stays at zero. A rounding difference up to 10⁻¹⁰ is allowed in the total.</p>
       </div></details>
       <h3>Reliability hypotheses · {b.hypotheses.length}</h3>
       <p className="note">Each weight is the starting probability of one level of trust in the survey.</p>
@@ -196,7 +196,7 @@ export function Configure({draft,edit,predict,start}:Props) {
         <Density a={initializeStandardBelief(ready)} b={initializeMixtureBelief(ready)}/></>}
     </div></div>
     <h2>Compare blocks</h2>
-    <Table label="Block readiness" heads={["Block","State","Full extractions","Leftover tonnes","Prior g/t","Effective variance"]}
+    <Table label="Block readiness" heads={["Block","State","Maximum operations","Leftover tonnes","Prior g/t","Effective variance"]}
       rows={draft.blocks.map((b,j)=>{
         const r=numeric(b.reserve),valid=Number.isSafeInteger(q)&&q>0&&Number.isSafeInteger(r)&&r>=0
         return [<button className="link" onClick={()=>jump(blockPath(j)+".name")}>{j+1}. {b.name}</button>,
@@ -214,7 +214,7 @@ export function Predict({draft,value,change,start,guided=false}:{guided?:boolean
     {!guided && <p>Record a prediction before seeing results, or skip this exercise. Changing the draft clears this prediction. Edit seed and simulation count in Configure.</p>}
     <p>Choose realized reward for the most mineral in the rock before processing, or pseudo-regret for the fewest expected grams forgone.</p>
     <details><summary>What makes a good decision?</summary><div className="annotation">
-      <p>One rich load can raise reward by chance. Pseudo-regret compares the expected mineral total from a strategy’s choices with the best plan from someone who knows the true average grades and faces the same limits.</p>
+      <p>One unusually high grade can raise reward by chance. Pseudo-regret compares the expected mineral total from a strategy’s choices with the best plan from someone who knows the true average grades and faces the same limits.</p>
     </div></details>
     <div className="fields">
       <label>Metric<select value={value.metric} onChange={e=>change({...value,metric:e.target.value as Prediction["metric"]})}>

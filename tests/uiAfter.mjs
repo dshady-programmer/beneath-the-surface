@@ -215,6 +215,7 @@ await test("All six presets, direct execution and capacity stops",async()=>{
     assert.ok(controls.every(([top,height])=>top===controls[0][0] && height===controls[0][1]))
     await shot("preset-"+(i+1),false)
     await expand("Full scenario briefing")
+    await has("Maximum operations")
     assert.equal((await cells("Starting estimates and reserves")).length,p.blocks.length)
     assert.equal(await field("config.operationBudget").inputValue(),p.budget)
     await expand("Original scenario settings")
@@ -224,7 +225,7 @@ await test("All six presets, direct execution and capacity stops",async()=>{
     await click("Last")
     assert.equal(await cursor(),Number(p.budget))
     const reference=launch(defaults(i)).runner.run().replications[0].outcomes.random
-    const stop={budget:"Operation limit reached",reserves:"No block can supply another full load",both:"Operation limit reached and no full loads remain"}
+    const stop={budget:"Operation limit reached",reserves:"No block has enough rock for another operation",both:"Operation limit reached and no further extraction possible"}
     assert.equal(await page.locator(".decision p").last().innerText().then(s=>s.split("Interpret results")[0].trim()),"Stopped · "+stop[reference.stopReason])
     await expand("Recorded values");await has(fmt(reference.pseudoRegret)+" g")
     obs.presets.push(p.name)
@@ -240,7 +241,7 @@ await test("Custom edits, errors and focus across blocks, warnings and restore",
   await page.locator(".blocks button").nth(1).click()
   await field("config.blocks[1].reserveTonnes").fill("2050")
   await has("3,100 tonnes")
-  await has("30 full extractions")
+  await has("30 possible operations")
   await has("3,000 tonnes in 30 operations")
   await has("100 tonnes cannot be extracted")
   await has("North seam (4 g/t)")
@@ -283,14 +284,14 @@ await test("Custom edits, errors and focus across blocks, warnings and restore",
 
   await page.locator(".blocks button").nth(1).click()
   await field("config.blocks[1].reserveTonnes").fill("0")
-  await has("full loads will run out")
+  await has("fewer operations than the budget allows")
   await has("allows negative grades")
   assert.ok(!(await text()).includes("Signed grades"))
   await click("Run without prediction")
   await paused()
   await click("Last")
-  await has("Stopped · No block can supply another full load")
-  await has("50 t below load size")
+  await has("Stopped · No block has enough rock for another operation")
+  await has("50 t left over after all possible operations")
   assert.equal(await cursor(),2)
   await click("Copy settings to draft")
   await click("Restore original defaults")
@@ -394,7 +395,7 @@ await test("Playback, all four campaigns against separate engine replay",async()
         const count=step.state.blocks[i].extractionCount
         const reserve=await page.locator(".tracks button").nth(i).innerText()
         const remaining=b.extractionCapacity-count
-        assert.ok(reserve.includes(remaining+" full "+(remaining===1?"load":"loads")+" left"))
+        assert.ok(reserve.includes("Operations · "+count+" completed · "+remaining+" remaining"))
         assert.ok(reserve.includes(fmt(b.reserveTonnes-100*count)+" t left"))
         if(prior.blocks[i].extractionCount<b.extractionCapacity){
           expected.push([b.name+(b.id===chosen.id?" · chosen":""),key==="random"?"Equal":fmt(key==="greedy"?beliefMean(prior.blocks[i].currentMeanGradeBelief):record.decision.sampledMeans[b.id])])
