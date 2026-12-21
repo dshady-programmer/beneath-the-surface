@@ -25,7 +25,7 @@ const context=await chromium.launchPersistentContext(mkdtempSync(join(root,"prof
   channel:"chromium",headless:true,viewport:{width:1440,height:960},locale:"en-US",
   args:["--disable-extensions-except="+ext,"--load-extension="+ext],
 })
-const out="milestone6-audit"
+const out=process.env.BTS_AUDIT_OUTPUT || "milestone6-audit"
 mkdirSync(out,{recursive:true})
 const logs={browser:context.browser()?.version(),playwright:external("playwright/package.json").version,
   scenarios:[],events:[],observations:{},states:[],dimensions:[],snapshots:[]}
@@ -125,6 +125,9 @@ console.log(logs.browser,logs.playwright)
 try {
 await test("Navigation, persistent header and browser history",async()=>{
   await open()
+  // Verify the distinction between grade, contained grams and recovery before Quick start.
+  await has("concentration of a valuable mineral or element")
+  await has("does not model how much processing would recover")
   await shot("introduction")
   assert.match(await page.title(),/^Beneath the Surface/)
   assert.ok(await page.locator('link[rel="icon"]').evaluate(async link=>{
@@ -145,6 +148,7 @@ await test("Navigation, persistent header and browser history",async()=>{
   const headerSize=await dimensions()
   for(const section of ["Guide","Mathematics","About","Introduction"]){
     await nav(section)
+    assert.doesNotMatch(await page.locator("main").textContent(),/confidence interval|statistically significant/i)
     assert.ok(await header.evaluate(e=>e===document.querySelector("header")))
     assert.deepEqual(await dimensions(),headerSize)
     await shot(section.toLowerCase()+"-page",false)
@@ -220,7 +224,8 @@ await test("All six presets, direct execution and capacity stops",async()=>{
     await click("Last")
     assert.equal(await cursor(),Number(p.budget))
     const reference=launch(defaults(i)).runner.run().replications[0].outcomes.random
-    await has("Stopped · "+reference.stopReason)
+    const stop={budget:"Operation limit reached",reserves:"No block can supply another full load",both:"Operation limit reached and no full loads remain"}
+    assert.equal(await page.locator(".decision p").last().innerText().then(s=>s.split("Interpret results")[0].trim()),"Stopped · "+stop[reference.stopReason])
     await expand("Recorded values");await has(fmt(reference.pseudoRegret)+" g")
     obs.presets.push(p.name)
     await nav("Configure")
@@ -278,14 +283,14 @@ await test("Custom edits, errors and focus across blocks, warnings and restore",
 
   await page.locator(".blocks button").nth(1).click()
   await field("config.blocks[1].reserveTonnes").fill("0")
-  await has("Reserves will run out")
+  await has("full loads will run out")
   await has("allows negative grades")
   assert.ok(!(await text()).includes("Signed grades"))
   await click("Run without prediction")
   await paused()
   await click("Last")
-  await has("Stopped · reserves")
-  await has("50 t residual")
+  await has("Stopped · No block can supply another full load")
+  await has("50 t below load size")
   assert.equal(await cursor(),2)
   await click("Copy settings to draft")
   await click("Restore original defaults")
@@ -388,7 +393,8 @@ await test("Playback, all four campaigns against separate engine replay",async()
       for(const [i,b] of blocks.entries()){
         const count=step.state.blocks[i].extractionCount
         const reserve=await page.locator(".tracks button").nth(i).innerText()
-        assert.ok(reserve.includes((b.extractionCapacity-count)+" operations left"))
+        const remaining=b.extractionCapacity-count
+        assert.ok(reserve.includes(remaining+" full "+(remaining===1?"load":"loads")+" left"))
         assert.ok(reserve.includes(fmt(b.reserveTonnes-100*count)+" t left"))
         if(prior.blocks[i].extractionCount<b.extractionCapacity){
           expected.push([b.name+(b.id===chosen.id?" · chosen":""),key==="random"?"Equal":fmt(key==="greedy"?beliefMean(prior.blocks[i].currentMeanGradeBelief):record.decision.sampledMeans[b.id])])
@@ -413,7 +419,7 @@ await test("Playback, all four campaigns against separate engine replay",async()
       assert.equal((await cells("Cumulative outcomes (g)")).length,3)
       await expand("View numerical table")
       await click("Regret")
-      await has("matched opportunity cost")
+      await has("expected grams forgone")
       await click("RMSE")
       await has("Root mean square error")
       await click("Beliefs")
@@ -510,7 +516,7 @@ await test("Autoplay at 1x, 2x, 4x, pause, seeking, navigation, identity and res
   await click("First")
   assert.equal(await id(),first)
   assert.equal(await cursor(),0)
-  await click("Rerun frozen settings")
+  await click("Rerun with the same settings")
   await paused()
   assert.notEqual(await id(),first)
   await speed.selectOption("4")
@@ -539,7 +545,7 @@ await test("Repeated statistics, same-seed replay, changes in seed and count",as
     if(s===9 && seed===42){
       first=await read()
       const original=await id()
-      await click("Rerun frozen settings")
+      await click("Rerun with the same settings")
       await has("Paired simulations")
       assert.deepEqual(await read(),first)
       assert.notEqual(await id(),original)
@@ -573,6 +579,9 @@ await test("Repeated statistics, same-seed replay, changes in seed and count",as
     await expand("How are these differences")
     if(s===9 && seed===42)await shot("strategy-comparison")
     await nav("Interpret")
+    await expand("Comparing two strategies in Execute")
+    await has("uncertainty in their mean difference")
+    assert.doesNotMatch(await page.locator("main").textContent(),/confidence interval|statistically significant/i)
     const table=await cells("Observed outcomes")
     assert.deepEqual(table,STRATEGIES.map(k=>[names[k],grams(ref.summaries[k].realizedReward.mean),
       grams(ref.summaries[k].pseudoRegret.mean),fmt(ref.summaries[k].realizedReward.sampleSD),fmt(ref.summaries[k].realizedReward.estimatedSE),String(s)]))
@@ -807,7 +816,7 @@ await test("Unresolved density fallback",async()=>{
   await click("Run experiment →")
   await paused()
   await click("Hierarchical TS")
-  await has("This range cannot resolve every component.")
+  await has("A peak is too narrow to draw reliably at this scale.")
   assert.equal((await cells("Belief moments")).length,2)
   assert.equal(await page.locator(".plot svg.chart").count(),0)
   await shot("density-fallback")

@@ -8,40 +8,40 @@ import { Table } from "./Figures.tsx"
 export const investigations=[
   {
     question:"When should you question a promising survey?",
-    situation:"Your exploration team recommends Block A. As the engineer planning extraction, you can follow that advice or spend a turn testing Block B. Staying with the first choice could leave a better opportunity unexplored.",
-    watch:"Compare when each strategy first tries the alternative and whether new evidence shifts the survey estimate.",
+    situation:"Your survey favours Block A. Its rock is expected to contain more valuable mineral per tonne on average. Testing Block B costs one of your limited loads, but relying on the survey alone could leave richer rock unexplored.",
+    watch:"Check whether each strategy tries Block B and how the measured grades change its estimates.",
     prediction:"Which strategy would you trust to change course if the observations challenge the survey?",
-    reflection:"What might change if you started with less confidence in the survey?"
+    reflection:"How would a wider range of plausible grades for Block A affect how often each strategy tries Block B?"
   },{
     question:"How much exploring is worthwhile when the survey looks dependable?",
-    situation:"You’re preparing a plan around a survey that favours Block B. Sampling elsewhere takes an opportunity away from the recommended block. Yet one disappointing batch could tempt you to abandon a good plan.",
-    watch:"Compare the early choices with the final allocation. Look for a distinction between a noisy batch and a lasting change in the estimated mean.",
-    prediction:"Would you expect the strategy that follows the best estimate to give up many grams by exploring less?",
-    reflection:"How would you respond to one low grade if the starting evidence were weaker?"
+    situation:"Your team expects Block B to contain more mineral per tonne on average than Block A. Each load you take from A replaces one you could take from B. One poor load from B could cast doubt on the survey, even when the next load is rich.",
+    watch:"Compare the first few choices with the final split of loads. Look for a change in the estimate after an unusually low grade.",
+    prediction:"Which strategy do you expect to spend the fewest extractions checking the less promising block?",
+    reflection:"If you kept the survey estimates but changed how much grades vary between loads, how often would each strategy leave Block B to test A?"
   },{
     question:"How much should one unusual batch change the plan?",
-    situation:"The grade varies widely from one extraction to the next. You have to choose where the next load comes from. React too quickly and you may chase a chance observation. React too slowly and you could overlook a better block.",
-    watch:"Follow the estimates over several extractions. Compare with the same settings and lower observation variance.",
-    prediction:"Which strategy do you expect to be least affected by a run of unusually high or low observations?",
-    reflection:"Would a less variable grade make it easier to tell the blocks apart?"
+    situation:"Two loads of rock from the same part of the mine can contain very different amounts of mineral. You must decide whether an unusually rich load is a reason to dig there again or a chance result.",
+    watch:"Follow each estimate over several loads. Then reduce observation variance to see what changes when loads are more alike.",
+    prediction:"Whose loads do you expect to contain the most mineral in total when individual grades vary this much?",
+    reflection:"How would taking more loads affect the accuracy of the estimated block averages when grades vary this much?"
   },{
     question:"Is there still time to learn before the last extraction?",
-    situation:"The operation is nearing the end of its extraction budget. You are responsible for the remaining choices. Every trial uses a turn that could have gone to the block that looks best today.",
-    watch:"Count how many opportunities remain when a strategy first tests the other block. An early discovery leaves more time to use it.",
+    situation:"Your team is nearing its limit on the number of loads it can take from two areas of the mine. The survey favours Block A. Testing Block B might reveal richer rock, but a late discovery leaves little time to use it.",
+    watch:"Check when each strategy first tries Block B and how many extractions remain.",
     prediction:"Do you expect exploring to pay off before this short run ends?",
-    reflection:"Would your prediction change with more operations and the same reserves?"
+    reflection:"With twice as many operations and the same reserves, how would the strategies divide their loads between the two blocks?"
   },{
     question:"Where will you go when a block runs out?",
-    situation:"You’re scheduling two blocks with very different reserves. Block B can supply fewer loads. A promising estimate is useful only while enough rock remains for a full extraction.",
-    watch:"Track the available tonnes and the moment a block leaves the choice set. Compare early allocation with the final split.",
+    situation:"You need to plan where to dig while supplies last. Block B has less rock than Block A. If you put off testing B, you could finish with valuable rock still there. If you use it all, you must switch to A for any remaining loads.",
+    watch:"Track the tonnes left in B. Compare how early each strategy tries it and how many loads it takes in total.",
     prediction:"Which strategy is most likely to use the limited supply before the budget runs out?",
-    reflection:"Would additional reserves change which early decisions matter most?"
+    reflection:"If Block B could supply more full loads, how would each strategy use the extra rock?"
   },{
     question:"How should you divide the work when no single block can supply every load?",
-    situation:"You are planning extraction across three blocks. Even a correctly identified high-grade block can run out. Choosing the wrong replacement can cost mineral on every remaining load.",
-    watch:"Compare the actual allocation with the best feasible allocation for the same number of turns. That benchmark knows the true means and must obey the reserves.",
-    prediction:"Which strategy will come closest to the informed benchmark once capacity matters?",
-    reflection:"How would the benchmark change if one block could supply more loads?"
+    situation:"Three areas of the mine can supply rock, but none can cover the whole plan. Even if you knew which rock was richest, you would need a second source. Your choice of replacement affects how much mineral the remaining loads contain.",
+    watch:"Compare each strategy with the oracle, a benchmark that knows each block’s true average grade and must respect the same limits on rock and operations.",
+    prediction:"Which strategy will come closest to the oracle’s expected mineral total?",
+    reflection:"How would the oracle divide the loads if you moved part of Block B’s reserve to Block C?"
   }
 ]
 function isCustom(draft:Draft) {
@@ -58,22 +58,23 @@ export function contextFor(draft:Draft) {
     (block.name||"Unnamed block")+" ("+(block.mean||"estimate missing")+" g/t)"
   const opening="You decide where to dig. Each block is a separate part of the mine. "
   const situation=!a?"Each block must supply a whole load on its own. Check the tonnes per operation and the reserves before planning your first extraction.":
-    opening+"In one operation you take "+fmt(q)+" tonnes of rock from one block. "+
-    (b?"The survey gives you starting estimates for "+describe(a)+" and "+describe(b)+(available.length>2?", among others":"")+". ":
+    opening+"In one operation you take "+fmt(q)+(q===1?" tonne":" tonnes")+" of rock from one block. The survey estimates the average grams of valuable mineral per tonne (g/t). "+
+    (b?"Compare "+describe(a)+" and "+describe(b)+(available.length>2?" with the other available blocks":"")+". ":
       "Only "+describe(a)+" can supply a full load. ")+
-    "You learn how many grams of mineral each tonne contained on average only after you dig. The next load can be richer or poorer."+
+    "You measure the load only after you dig. The next one can be richer or poorer."+
     (b?" If you keep returning to the same place, you may miss richer rock elsewhere.":"")
   return {question,situation,
-    watch:b?"Compare where each strategy digs first and how its next choice changes after a disappointing or unusually rich load.":"Follow how the estimate changes as more rock is measured. With only one available block, the strategies have no alternative to choose.",
+    watch:b?"Compare the first choices and the estimates after each load. Check which blocks can still supply a full load.":"Compare the starting estimate with the updated one. Only one block can supply a load, so the strategies have no choice of location.",
     prediction:b?"Which strategy will make the best use of the remaining rock?":"How far do you expect the estimate to move from the survey value?",
-    reflection:"What would you expect to change if each extraction gave a less variable measurement?"}
+    reflection:b?"If you changed the survey estimate for "+a.name+" alone, how would the strategies divide their loads among the available blocks?":
+      "How would more variable loads affect your estimate for "+(a?.name||"this block")+"?"}
 }
 
 export function Conditions({draft}:{draft:Draft}) {
   const q=numeric(draft.tonnes)
   const valid=Number.isSafeInteger(q) && q>0
   return <>
-    <p>Each strategy has up to <strong>{draft.budget || "—"} operations</strong> of <strong>{draft.tonnes || "—"} tonnes</strong> each. Only full loads count. The run ends earlier if none remain.</p>
+    <p>Each strategy can make up to <strong>{draft.budget || "—"} {numeric(draft.budget)===1?"operation":"operations"}</strong>. Each takes <strong>{draft.tonnes || "—"} {q===1?"tonne":"tonnes"}</strong> of rock from one block. A block’s reserve is the rock available there. The run ends early if no block can supply a full load.</p>
     <Table label="Starting estimates and reserves" heads={["Block","Survey mean (g/t)","Reserve (t)","Full loads"]}
       rows={draft.blocks.map(b=>[b.name||"Unnamed",b.mean||"—",b.reserve||"—",valid && Number.isSafeInteger(numeric(b.reserve)) && numeric(b.reserve)>=0?fmt(Math.floor(numeric(b.reserve)/q)):"—"])}/>
   </>
@@ -84,7 +85,7 @@ export function Briefing({draft,expanded=false}:{draft:Draft,expanded?:boolean})
   const modified=isCustom(draft) && !!presets[draft.origin]
   const full=<>
     <Conditions draft={draft}/>
-    <p>Grade is the mineral content in grams per tonne (g/t). The survey gives an initial estimate, or prior. The strategies cannot see the true average. Each extraction updates the chosen block’s estimate using the grade of that load.</p>
+    <p>Grade describes how concentrated the valuable mineral is in the rock, in grams per tonne (g/t). A prior describes which block averages seem plausible given the survey. Digging reveals the grade of just that load. The block’s true average stays hidden from the strategies.</p>
     <p><strong>Your prediction.</strong> {story.prediction}</p>
   </>
   return <div className="briefing">
@@ -92,7 +93,7 @@ export function Briefing({draft,expanded=false}:{draft:Draft,expanded?:boolean})
     <p className="lead">{story.question}</p>
     <p>{story.situation}</p>
     <p><strong>What to investigate.</strong> {story.watch}</p>
-    {expanded?full:<details><summary>Full scenario briefing</summary>{full}</details>}
-    {modified && <details><summary>Original scenario description</summary><Briefing draft={defaults(draft.origin)} expanded/></details>}
+    {expanded?full:<details><summary>Full scenario briefing</summary><div className="annotation">{full}</div></details>}
+    {modified && <details><summary>Original scenario description</summary><div className="annotation"><Briefing draft={defaults(draft.origin)} expanded/></div></details>}
   </div>
 }

@@ -1,9 +1,9 @@
 export const names = { random:"Random", greedy:"Greedy", standardTS:"Standard TS", hierarchicalTS:"Hierarchical TS" }
 export const rules = {
-  random:"Choose uniformly among blocks that can still supply a full extraction.",
-  greedy:"Take the highest current posterior mean, using the Normal belief.",
-  standardTS:"Thompson sampling (TS) draws a possible mean from each Normal belief and takes the highest draw.",
-  hierarchicalTS:"Draw a reliability hypothesis, then a mean from that component for each block. Take the highest draw.",
+  random:"Every block with enough rock for a full load has the same chance of being chosen. Past grades do not affect the choice.",
+  greedy:"Compare the current estimates of average grade for blocks with enough rock. Choose the highest estimate.",
+  standardTS:"For each available block, Thompson sampling (TS) draws a possible average grade from its current bell curve. The highest draw determines the choice.",
+  hierarchicalTS:"For each available block, sample a level of survey reliability using its current probability, then draw a possible average grade under that assumption. Choose the highest draw.",
 }
 
 export function fmt(x: number | null | undefined) {
@@ -16,7 +16,7 @@ export function fmt(x: number | null | undefined) {
 export function weight(log: number) {
   if (log === -Infinity) return "0 (exact)"
   const p = Math.exp(log)
-  return p === 0 ? "Positive · log " + fmt(log) : fmt(p)
+  return p === 0 ? "Positive · natural log " + fmt(log) : fmt(p)
 }
 
 // Formatting is confined to the display. Comparisons always use original values.

@@ -4,9 +4,10 @@ Peter Erinfolami’s Probability for AI laboratory explores extraction under geo
 
 ## Start an investigation
 
-1. Read **Introduction**. Each operation uses a fixed tonnage and reveals one noisy average grade. Only blocks with enough ore can be chosen.
+1. Read **Introduction**. A block is an area of the mine. Each operation takes a fixed load of rock from one block and reveals its grade. Grade is the concentration of a valuable mineral or element, expressed here in grams per tonne of rock (g/t). The simulation counts grams in the rock before processing. It does not estimate the amount recovered.
 2. **Quick start** opens a briefing for the misleading survey. Select Make a prediction or Run without prediction. The example uses one run with the specified Normal baseline and preserves your custom draft. Seed 42 is for teaching.
 3. Alternatively, open **Experiment → Configure**. Choose a scenario. Read Original scenario settings, edit a draft or run directly.
+   Configure keeps the controls, units, capacity, invalid entries and warnings visible. Select **Load size, limits and capacity** for the full-load calculation or **Random seed and reproducibility** for replay guidance. **How the two starting beliefs compare** explains matching. At the block editor, open **How load grades vary** or **How survey reliability and weights affect learning**. Press Enter or Space on a focused heading to show or hide its explanation.
 4. **Predict** records a metric, strategy, confidence from 0 through 100 and rationale. Skip to run without one. Changing an input clears an unsubmitted prediction. A submitted prediction stays with its execution. These exercises are separate from the owner's research predictions.
 5. **Execute** runs all four campaigns. **Interpret** shows final outcomes and a question to consider. An early visit asks before revealing the outcome. Once you reach the end or accept the prompt, rewinding never asks again for that experiment.
 
@@ -33,7 +34,7 @@ Custom begins with editable misleading-survey settings. Preset IDs are stable an
 
 - Enter whole tonnes per operation (1–100,000), whole reserve tonnes (0–1,000,000 per block), operation budget (1–1,000), unsigned integer seed (0–4,294,967,295) and simulation count (1–1,000).
 - Use block buttons or the comparison table to choose a block. Add up to 20 blocks and 10 reliability hypotheses per block. Display names may repeat. A newly created item gets a fresh ID.
-- **Truth** is the fixed underlying grade used for simulation and evaluation. Strategies see only the allowed projections. The **prior** describes the initial survey belief. **Observation variance** describes variability of an extraction average. **Prior variance** describes uncertainty in the mean. SD is the square root of variance.
+- **Truth** is the fixed underlying grade used for simulation and evaluation. Strategies see only the allowed projections. The **prior** describes the starting belief about the block’s average grade. **Observation variance** describes variability of an extraction average. **Prior variance** describes uncertainty in the mean. SD is the square root of variance.
 - All entered variances must be from 1e-12 through 1e12 inclusive. This includes inactive hypotheses. Computed posterior variance can be smaller.
 - Give hypotheses nonnegative weights summing to 1 within 1e-10. One positive weight is valid. The hierarchical belief then reduces to one Normal. Differently configured priors or independent streams can still produce different decisions. An exact zero remains zero.
 - Each block shows Ready, Incomplete or Invalid. Review every error, including unopened blocks. Follow a message to the input. Empty values are never silently set to zero. Correct errors before running. Warnings explain negative grades, one active hypothesis, unusable ore or early exhaustion.
@@ -49,7 +50,7 @@ Moment matching gives Random's diagnostic Normal, Greedy and Standard TS the mix
 
 | Strategy | How a feasible block is chosen |
 |---|---|
-| Random | Uniform choice from feasible IDs. Belief updates support inspection only. |
+| Random | Give each block that can supply a full load an equal chance. Belief updates support inspection only. |
 | Greedy | Highest current Normal posterior mean. |
 | Standard TS | Highest sampled mean from the feasible Normal beliefs. |
 | Hierarchical TS | Sample one hypothesis and then one mean per feasible block. Take the highest sampled mean. |
@@ -62,17 +63,21 @@ For repeated simulations, compare planned and generated observations with actual
 
 A single simulation opens at operation zero with the initial beliefs and reserves. All four campaigns are prepared in short background steps. A brief introduction precedes automatic playback. With reduced motion enabled, press Play. Playback reads recorded states only. Pause preserves fractional time between observations. First returns to the priors. Previous, Next, Last and the slider stop automatic playback before moving. Play advances every 1, 0.5 or 0.25 seconds at 1×, 2× or 4× respectively, subject to browser timing. Strategy changes preserve the operation. Select a block to pin it through strategy changes or seeks. Turn **Follow chosen block** on to resume automatic inspection. Compare blocks opens two distinct views. Selecting a block manually turns following off. Before vs after compares adjacent operations. Prior vs posterior compares the initial belief with the current one. The dashed blue curve is the earlier belief. The solid terracotta curve is the later one. Expand Belief moments and evidence for details. Depleted blocks keep their beliefs.
 
-Use Beliefs, Outcomes, Regret and RMSE to change figures. Expand View numerical table for values. At a given operation only recorded evidence through that operation is shown. Rerun frozen settings computes a new experiment ID with the same numerical stream inputs. First moves the existing cursor without new computation.
+Use Beliefs, Outcomes, Regret and RMSE to change figures. Expand View numerical table for values. At a given operation only recorded evidence through that operation is shown. Rerun with the same settings creates a new experiment with the same seed, block identities and sequence of simulated grades. First moves the existing cursor without new computation.
 
 ## Read outcomes
 
-R is the accumulated observed grade times tonnage. M evaluates the actual allocation using true means. O is the best expected allocation for the same operation count. G measures matched opportunity cost relative to O. It can decrease. Noise can put R above O. Use the reported G directly. The Normal model allows negative grades, which are mathematical outcomes without a physical interpretation. Physical grade times tonnage gives grams of contained mineral before processing, with no profit objective.
+For each load, multiply its measured grade by its mass in tonnes. Add the results to obtain realized reward R. Replace the measured grades with the true block averages for the same loads to get expected allocation reward M. The oracle uses the true averages to find the best expected total O for that many loads. Pseudo-regret G is the gap O − M. It can decrease as the strategy catches up. A particularly rich load can put R above O. The Normal model allows negative grades, which are mathematical outcomes without a physical interpretation. Physical grade times tonnage gives grams of contained mineral before processing, with no profit objective.
 
 RMSE measures how closely estimated means match truth across all blocks, including inactive, unvisited and depleted blocks. Zero is exact agreement. Try the three estimate sets against truth (2, 5, 3) in Mathematics. They give about 1.0847, 1.0392 and 0.2708 g/t. Better estimates need not lead to more contained mineral.
 
 Set Simulations above one for paired comparisons. Read counts first. Select reward, expected allocation reward or pseudo-regret. The mean curve averages the same operation across successful simulations. Expand allocation and RMSE for further diagnostics. Each successful simulation contributes one final RMSE. No extra detailed run is generated.
 
-Sample SD describes variation between simulations. Estimated SE is sample SD divided by the square root of the successful count. One success has no SD or SE. For comparison, positive reward difference means candidate minus reference. Positive regret reduction means reference minus candidate. These are paired within each simulation. Equal observed differences do not prove equal future behaviour. No significance test is performed. Swap strategies reverses the direction of improvements. Block shares are expressed as percentages of actual operations. For example, a change from 30% to 35% is an increase of 5 percentage points.
+Sample standard deviation (SD) describes variation between simulations. Standard error (SE) estimates uncertainty in the mean. It equals sample SD divided by the square root of the successful count. Paired SE applies that calculation to the differences within successful pairs. With few pairs, the estimated spread can be unstable. One success has no SD or SE. For comparison, positive reward difference means candidate minus reference. Positive regret reduction means reference minus candidate. These are paired within each simulation. Equal observed differences do not prove equal future behaviour. No significance test is performed. Swap strategies reverses the direction of improvements. Block shares are expressed as percentages of actual operations. For example, a change from 30% to 35% is an increase of 5 percentage points.
+
+In Interpret, **How reward and pseudo-regret differ** explains the benchmark. For repeated simulations, **How to read SD and SE** and **Comparing two strategies in Execute** explain uncertainty. **Explore further** asks a question about the scenario you ran. Repeat with the same settings reproduces the simulated grades. Choose Customize this scenario to change the seed for a new sequence or increase Simulations to estimate average performance and variation across more runs.
+
+About the project describes the research, Peter’s work and AI assistance. Its model assumptions, limitations and sources also appear at the end of Mathematics. The geological cutaway illustrates a fictional mine. All experimental data are simulated.
 
 ## Numerical troubleshooting
 

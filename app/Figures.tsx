@@ -46,7 +46,7 @@ export function Plot({title,axis="Operation",xs,series,ceiling,animationKey}:{ti
       <svg width="44" height="16" aria-hidden="true" fill={colors[style]}>
         <path d="M0 9H42" stroke={colors[style]} strokeWidth="2" strokeDasharray={patterns[style]}/>{!ceiling && mark(style,21,9)}
       </svg> {name}{annotation && <span className="parameters">{annotation}</span>}</span>)}</div>
-    <div ref={ref}><svg width="100%" height="253" role="img" aria-label={title+" by "+axis+". Numerical table follows."} className="chart">
+    <div ref={ref}><svg width="100%" height="253" role="img" aria-label={title+" by "+axis+". "+series.map(s=>s.name).join(" and ")+". Open the numerical table for values."} className="chart">
       {[0,1,2,3,4].map(i=>{
         const v=(high*(4-i)/4+low*i/4)*scale
         return <g key={i}><path d={`M${origin-4} ${16+i*45}H${width-37}`} stroke="#d4c9b7"/>
@@ -66,9 +66,9 @@ export function Plot({title,axis="Operation",xs,series,ceiling,animationKey}:{ti
         {!ceiling && values.map((v,i)=>i%Math.ceil(values.length/5)===0?<g key={i}>{mark(style,x(i),y(v))}</g>:null)}
       </g>)}
     </svg></div>
-    <details onToggle={e=>setShow(e.currentTarget.open)}><summary>View numerical table</summary>
+    <details onToggle={e=>setShow(e.currentTarget.open)}><summary>View numerical table</summary><div className="annotation">
       {show && <Table label={title} heads={[axis,...series.map(s=>s.name)]}
-        rows={xs.map((v,i)=>[fmt(v),...series.map(s=>fmt(s.values[i]))])}/>}</details>
+        rows={xs.map((v,i)=>[fmt(v),...series.map(s=>fmt(s.values[i]))])}/>}</div></details>
   </figure>
 }
 
@@ -89,7 +89,7 @@ export function Density({a,b,labels=["Normal","Mixture"]}:{a:Belief,b:Belief,lab
   const xs=Array.from({length:401},(_,i)=>left+step*i)
   // With fewer than four samples per SD, omit the figure instead of
   // drawing a false peak. Moment calculations do not depend on this grid.
-  let plot=<p className="warning">This range cannot resolve every component. Use the numerical moments below.</p>
+  let plot=<p className="warning">A peak is too narrow to draw reliably at this scale. Use the table of estimates below.</p>
   if (step>0 && Number.isFinite(step) && xs.every((x,i)=>!i || x>xs[i-1]) &&
       all.every(d=>Math.sqrt(d.variance)>=step*4)) {
     try {
@@ -101,7 +101,7 @@ export function Density({a,b,labels=["Normal","Mixture"]}:{a:Belief,b:Belief,lab
       }
     } catch { /* Rendering limitations do not invalidate an experiment. */ }
   }
-  return <>{plot}<p className="note">Probability is area under a curve. The view ends four component SDs beyond the outer limits of the means. Tiny masses may be invisible.</p>
+  return <>{plot}<p className="note">Each curve shows possible values for the block’s average grade. The area between two grades under a curve gives the probability of that range. The chart extends four standard deviations each way for each bell curve, so very small probabilities can be hard to see.</p>
     <Table label="Belief moments" heads={["Belief","Mean (g/t)","Variance (g/t)²","SD (g/t)"]}
       rows={[[labels[0],...moments(a)],[labels[1],...moments(b)]]}/></>
 }

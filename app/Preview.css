@@ -205,7 +205,10 @@ html {scrollbar-gutter:stable}
 .manual nav button {padding:7px 4px;font:600 16px/1.32 system-ui,sans-serif;text-align:left}
 .manual nav details {display:contents}
 .manual nav details summary {font-size:16px;color:var(--ochre)}
-.manual nav details button {grid-column:1/-1;font-weight:400;padding-left:16px}
+.manual nav details .annotation,.manual nav .topic {grid-column:1/-1}
+.manual nav details button,.manual nav .topic {width:100%;font-weight:400}
+.manual nav .topic {padding-left:16px}
+.manual .mobileContents nav>div {grid-template-columns:1fr}
 .manual h3 {margin:22px 0 6px}
 .manual h2,.manual h3 {scroll-margin-top:18px}
 .manual li {margin:8px 0}
@@ -263,3 +266,54 @@ html {scrollbar-gutter:stable}
 .ready {color:#304d37;font-weight:600}
 .needsInput {color:#7a3022;font-weight:600}
 .capacity p {margin:6px 0;max-width:90ch}
+
+/* The native summary owns focus and its open state. Only the supplementary
+   body is inset, so expanding a note never moves its heading sideways. */
+.edition summary {
+  list-style:none;
+  position:relative;
+  padding-inline-start:20px;
+}
+.edition summary::-webkit-details-marker {display:none}
+.edition summary::before {
+  content:"";
+  position:absolute;
+  inset-inline-start:3px;
+  top:17px;
+  width:7px;
+  height:7px;
+  border:solid currentColor;
+  border-width:0 2px 2px 0;
+  transform:rotate(-45deg);
+}
+.edition details[open]>summary::before {transform:rotate(45deg);top:15px}
+.edition .annotation {
+  min-width:0;
+  margin:0 0 12px 20px;
+  padding:12px 16px;
+  color:var(--ink);
+  background:rgba(219,196,160,.26);
+}
+.edition .annotation>:first-child {margin-top:0}
+.edition .annotation>:last-child {margin-bottom:0}
+.edition .annotation h3 {margin:16px 0 8px}
+.edition .annotation p+p {margin-top:10px}
+.edition .annotation .lead {font:inherit;color:inherit}
+.edition .annotation p {max-width:74ch}
+.edition .annotation .scroll {min-width:0}
+.edition .byline span {white-space:nowrap}
+.edition .byline span::before {content:"· "}
+.edition .hypothesis+.hypothesis {margin-top:14px}
+.edition .inspector .between+h3 {margin-top:10px}
+.edition .panel [aria-live] {text-wrap:pretty}
+.edition .manual nav .annotation {padding:4px 8px;margin-left:8px}
+.edition .sources :is(h2,h3):not(:first-child) {margin:28px 0 12px}
+.edition .planning {margin-top:20px}
+.edition .inspector details+h3 {margin-top:16px}
+.edition .capacity+p.warning {margin-top:8px}
+@media(max-width:600px) {
+  .edition .byline span {display:block;white-space:normal}
+  .edition .byline span::before {content:none}
+  .edition .annotation {margin-left:8px;padding:10px}
+  .edition .mobileContents>.annotation {padding:4px 6px}
+}

@@ -22,7 +22,7 @@ function parameters(belief:Parameters<typeof beliefMean>[0]) {
   try {
     return "μ = "+short(beliefMean(belief),4)+"   σ² = "+short(beliefVariance(belief),4)
   } catch {
-    return "Moments outside numerical range"
+    return "Mean or variance too large to display"
   }
 }
 
@@ -37,7 +37,7 @@ function Reliability({before,after,names}:{before:MixtureBelief,after:MixtureBel
   const show=(log:number)=>Math.exp(log)>=.001 && Math.exp(log)<.999 ? short(100*Math.exp(log))+"%" : weight(log)
   const from=show(before.components[i].logWeight), to=show(after.components[i].logWeight)
   return <>
-    {wider && <p>The new grade increased uncertainty. The possible survey explanations can pull apart or shift in probability, even as each one narrows.</p>}
+    {wider && <p>This load increased uncertainty about the block’s average grade. Estimates under different survey assumptions can move apart or change in weight even as each individual estimate becomes more precise.</p>}
     {largest>0 && from!==to && <p>The observation gave more support to “{names[i]}”. Its probability rose from {from} to {to}.</p>}
   </>
 }
@@ -47,15 +47,15 @@ function progression(detail:Detail,t:number,result:ExperimentResult,view:string)
   const xs=Array.from({length:t+1},(_,i)=>i)
   if (view==="RMSE") {
     const errors=[detail.initialState,...points.map(p=>p.state)].map(s=>estimationError(s,result.metadata.snapshot.truth))
-    if (errors.includes(null)) return <p>RMSE outside numerical range at a recorded prefix.</p>
+    if (errors.includes(null)) return <p>The estimation error was too large or too small to represent at one of these operations.</p>
     return <Plot title="Root mean square error (g/t)" xs={xs} series={[{name:"RMSE",values:errors as number[],style:2}]}/>
   }
   return view==="Regret" ? <Plot title="Allocation pseudo-regret (g)" xs={xs}
-    series={[{name:"G · matched opportunity cost",values:[0,...points.map(p=>p.evaluation.pseudoRegret)],style:1}]}/> :
+    series={[{name:"G · expected grams forgone",values:[0,...points.map(p=>p.evaluation.pseudoRegret)],style:1}]}/> :
     <Plot title="Cumulative outcomes (g)" xs={xs} series={[
-      {name:"R · realized",values:[0,...points.map(p=>p.state.cumulativeReward)],style:3},
-      {name:"M · expected allocation",values:[0,...points.map(p=>p.evaluation.expectedAllocationReward)],style:2},
-      {name:"O · oracle expected",values:[0,...points.map(p=>p.evaluation.oracleExpectedReward)],style:4},
+      {name:"R · contained mineral",values:[0,...points.map(p=>p.state.cumulativeReward)],style:3},
+      {name:"M · expected for these choices",values:[0,...points.map(p=>p.evaluation.expectedAllocationReward)],style:2},
+      {name:"O · best expected (oracle)",values:[0,...points.map(p=>p.evaluation.oracleExpectedReward)],style:4},
     ]}/>
 }
 
@@ -157,15 +157,15 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
     <div className="transport">
       <div><strong>Operation {t} of {last}</strong><div role="status">{status}</div></div>
       <div className="controls">
-        <button aria-label="First" title="First" disabled={!t} onClick={()=>seek(0)}>│◀</button>
-        <button aria-label="Previous" title="Previous" disabled={!t} onClick={()=>seek(t-1)}>◀</button>
-        <button className="primary" disabled={t===last || (!result && !starting)} aria-label={cursor.playing||starting?"Pause playback":"Play"}
+        <button aria-label="First" title="Return to the survey before any loads were taken" disabled={!t} onClick={()=>seek(0)}>│◀</button>
+        <button aria-label="Previous" title="Go back one operation" disabled={!t} onClick={()=>seek(t-1)}>◀</button>
+        <button className="primary" title={cursor.playing||starting?"Pause at the current operation":"Play recorded decisions"} disabled={t===last || (!result && !starting)} aria-label={cursor.playing||starting?"Pause playback":"Play"}
           onClick={()=>{
             if(starting || cursor.playing) {setIntro(false);clock.pause()}
             else clock.play(t,last,speed)
           }}>{starting||cursor.playing?"Pause":"Play"}</button>
-        <button aria-label="Next" title="Next" disabled={!result || t===last} onClick={()=>seek(t+1)}>▶</button>
-        <button aria-label="Last" title="Last" disabled={!result || t===last} onClick={()=>seek(last)}>▶│</button>
+        <button aria-label="Next" title="Advance one operation" disabled={!result || t===last} onClick={()=>seek(t+1)}>▶</button>
+        <button aria-label="Last" title="Jump to the last recorded operation" disabled={!result || t===last} onClick={()=>seek(last)}>▶│</button>
         <select aria-label="Playback speed" value={speed} onChange={e=>{
           const next=Number(e.target.value)
           setSpeed(next)
@@ -191,26 +191,27 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
             <div><dt>Observed grade</dt><dd>{short(op.observedMeanGrade)} g/t</dd></div>
             <div><dt>Reward from {fmt(q)} t</dt><dd>{grams(op.reward)} g</dd></div>
           </dl>
-        </>:<p>The survey supplies the first estimates. Watch how one extraction changes the estimate for the chosen block.</p>}
+        </>:<p>The survey estimates each block’s average grade. Watch where the strategy digs and how the measured load changes that estimate.</p>}
         {op && <div className="note">
-          Before extraction the estimate was {short(beliefMean(op.beliefBefore),4)} g/t.
-          After observing {short(op.observedMeanGrade,4)} g/t it was {short(beliefMean(op.beliefAfter),4)} g/t.
+          Before digging, the estimated average for this block was {short(beliefMean(op.beliefBefore),4)} g/t.
+          After measuring this load, the estimate is {short(beliefMean(op.beliefAfter),4)} g/t. Reward counts grams in the rock before processing.
+          {op.observedMeanGrade<0 && " A negative grade is a mathematical outcome of the model. Real mineral content cannot be negative."}
           {op.beliefBefore.kind==="mixture" && op.beliefAfter.kind==="mixture" &&
             <Reliability before={op.beliefBefore} after={op.beliefAfter} names={chosen!.hypotheses.map(h=>h.name)}/>}
         </div>}
         {decision && <details>
-          <summary>Why this choice?</summary>
+          <summary>Why this choice?</summary><div className="annotation">
           <p className="note">{rules[id]}</p>
-          <Table label="Feasible blocks before extraction" heads={["Feasible block",id==="random"?"Chance":id==="greedy"?"Old mean (g/t)":"TS draw (g/t)"]}
+          <Table label="Feasible blocks before extraction" heads={["Available block",id==="random"?"Chance":id==="greedy"?"Estimate (g/t)":"TS draw (g/t)"]}
             rows={previous.blocks.flatMap((b,i)=>b.extractionCount>=config.blocks[i].extractionCapacity?[]:[
               [config.blocks[i].name+(b.id===selected?" · chosen":""),id==="random"?"Equal":fmt(id==="greedy"?beliefMean(b.currentMeanGradeBelief):decision.sampledMeans?.[b.id])]
             ])}/>
-          <p className="note">{id==="random"?"Only available blocks enter this choice.":"Exact maximum ties are resolved uniformly."} {decision.sampledMeans && "A draw represents a possible average. The observation comes from the rock extracted next."}</p>
-        </details>}
-        {t===last && result?.details && <p>Stopped · {result.replications[0].outcomes[id].stopReason} <button onClick={interpret}>Interpret results →</button></p>}
+          <p className="note">{id==="random"?"Each block listed could supply a full load.":"If the highest values tie exactly, each tied block has an equal chance."} {decision.sampledMeans && "A draw is a possible block average before digging. The observed grade comes from the load taken afterwards."}</p>
+        </div></details>}
+        {t===last && result?.details && <p>Stopped · {{budget:"Operation limit reached",reserves:"No block can supply another full load",both:"Operation limit reached and no full loads remain"}[result.replications[0].outcomes[id].stopReason]} <button onClick={interpret}>Interpret results →</button></p>}
       </div>
       <div className="reserves">
-        <div className="between"><h3>Ore reserves</h3>
+        <div className="between"><h3>Rock remaining</h3>
 </div>
         <div className="tracks">{config.blocks.map((b,i)=>{
           const used=state.blocks[i].extractionCount
@@ -220,10 +221,10 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
           return <button key={b.id} aria-pressed={positions.includes(i)} onClick={()=>{pin(b.id);change("Beliefs")}}>
             <strong>{b.name}</strong>{b.id===selected && " · chosen"}{positions.includes(i) && " · shown"}
             <span className="track" aria-hidden="true"><i style={{width:width(q*used)}}/><span style={{width:width(q*left)}}/><b style={{width:width(residual)}}/></span>
-            {used} taken · {left} operations left · {fmt(left*q+residual)} t left{residual>0 && " · "+fmt(residual)+" t residual"}
+            {used} {used===1?"load":"loads"} taken · {left} full {left===1?"load":"loads"} left · {fmt(left*q+residual)} t left{residual>0 && " · "+fmt(residual)+" t below load size"}
           </button>
         })}</div>
-        <p className="note">Select a block to inspect it. Ochre shows extracted ore, green shows available ore and charcoal marks residual tonnes.</p>
+        <p className="note">Select a block to inspect it. Ochre shows rock taken, green shows full loads available and charcoal marks leftovers below load size.</p>
       </div>
       <div className="evidence">
         <div className="switches" role="group" aria-label="Chart">
@@ -264,45 +265,45 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
                   series={grid.curves[j].map((values,k)=>({
                     values,style:5+k,name:labels[k],annotation:parameters(k?to:from)
                   }))}/>:
-                  <p className="warning">This range cannot resolve every component. Use the numerical moments below{second?" or inspect one block at a time":""}.</p>}
+                  <p className="warning">A peak is too narrow to draw reliably at this scale. Use the table of estimates below{second?" or inspect one block at a time":""}.</p>}
                 <p className="mean">Estimated mean <strong>{short(beliefMean(from),4)} → {short(beliefMean(to),4)} g/t</strong></p>
                 <details open={!grid || undefined}>
-                  <summary>Belief moments and evidence</summary>
+                  <summary>Belief moments and evidence</summary><div className="annotation">
                   <Table label="Belief moments" heads={["Belief","Mean (g/t)","Variance (g/t)²","SD (g/t)"]}
                     rows={[[labels[0],...moments(from)],[labels[1],...moments(to)]]}/>
-                  <p>Simulator truth {fmt(truth.trueMeanByBlock[b.id])} g/t · Absolute error {fmt(Math.abs(beliefMean(to)-truth.trueMeanByBlock[b.id]))} g/t.
-                    The strategy cannot see this truth.</p>
+                  <p>True block average {fmt(truth.trueMeanByBlock[b.id])} g/t · Absolute error {fmt(Math.abs(beliefMean(to)-truth.trueMeanByBlock[b.id]))} g/t.
+                    The error is the distance from the current estimate to the true average, which the strategy cannot see.</p>
                   {to.kind==="mixture" && from.kind==="mixture" && <>
-                    <p>Each hypothesis predicts the observation using its old parameters. Its probability and its estimate then update from the same old belief.</p>
+                    <p>For each load taken here, compare how well each survey hypothesis predicted its grade. The two time columns show probabilities. The last two columns describe the current estimate under each hypothesis.</p>
                     <Table label="Hypothesis changes" heads={["Hypothesis",...labels,"Mean g/t","Variance (g/t)²"]} rows={to.components.map((c,k)=>[
                       b.hypotheses[k].name,weight(from.components[k].logWeight),weight(c.logWeight),fmt(c.distribution.mean),fmt(c.distribution.variance)
                     ])}/>
                   </>}
-                </details>
+                </div></details>
               </div>
             })}
           </div>
-          <p className="note">Height shows probability density. Area under a curve gives probability.
-            {t===0?" Both curves coincide before any evidence.":" Only the chosen block learns from this extraction."}</p>
-          <details><summary>How to read the scales</summary>
-            μ is the estimated mean grade in g/t and σ² is the variance of that belief in (g/t)². The range covers four standard deviations on each side of every active component, including the prior.
-            Scales are shared between panels and can change with the evidence. Very small masses may be invisible.
+          <p className="note">The area under a curve between two grades is the probability that the block’s average lies in that range.
+            {t===0?" Both curves coincide before any evidence.":" Only the chosen block’s belief updates this turn."}</p>
+          <details><summary>How to read the scales</summary><div className="annotation">
+            The horizontal axis shows possible average grades. Each legend gives the estimated mean μ and its variance σ² in (g/t)². The range extends four standard deviations each way for every active bell curve, including the starting belief (prior).
+            Scales are shared between panels and can change with the evidence. Very small probabilities may be hard to see.
             A narrower distribution means less uncertainty about the average. A mixture can widen when evidence favours a less reliable survey.
-          </details>
+          </div></details>
         </>:<>
           {detail && result && progression(detail,t,result,view)}
-          <p>{view==="RMSE"?"Smaller RMSE means closer estimates overall. Each block counts equally, even when unvisited. Learning can worsen temporarily and closer estimates need not yield greater reward.":
-            "Noise can lift realized reward above the expected oracle. Regret compares feasible allocations at the same prefix and can decrease as an allocation catches up."}</p>
+          <p>{view==="RMSE"?"Root mean square error (RMSE) measures how far estimates are from the true block averages. It gives more weight to large errors. Each block counts equally, even if untouched. A smaller error need not yield more mineral.":
+            view==="Regret"?"Pseudo-regret is the gap in expected grams between the best possible plan and these choices at the same operation count. The gap can shrink if the strategy takes richer rock later.":"Realized reward counts mineral in the rock before processing. Expected reward uses the true average grades for the same choices. The oracle chooses the best available blocks using those averages. A rich load can lift the realized total above this benchmark."}</p>
         </>}
       </div>
     </div>
     <dl className="totals">{metrics.map(([label,value,unit])=>
       <div key={label}><dt>{label}</dt><dd>{unit==="g"?grams(value):short(value,4)} {unit}</dd></div>)}</dl>
     <details>
-      <summary>Recorded values through operation {t}</summary>
-      <p>Playback reads saved states. No new draws are made.</p>
+      <summary>Recorded values through operation {t}</summary><div className="annotation">
+      <p>Playback reads the saved decisions and grades. The operation budget can end the run while full loads remain. Reward is the simulated mineral content of the rock before processing. The oracle uses hidden block averages to find the highest expected reward within the same limits.</p>
       {op && <p>Observed {fmt(op.observedMeanGrade)} g/t · Reward {q} × {fmt(op.observedMeanGrade)} ≈ {fmt(op.reward)} g</p>}
       <Table label="Cumulative values" heads={["Measure","Value"]} rows={metrics.map(([label,value,unit])=>[label,fmt(value)+" "+unit])}/>
-    </details>
+    </div></details>
   </div>
 }

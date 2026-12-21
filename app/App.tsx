@@ -98,7 +98,7 @@ export default function App() {
     predict(blankPrediction)
   }
   function customize() {
-    if(!run || (changes(draft).length && !confirm("Replace your draft with a copy of these executed settings?"))) return
+    if(!run || (changes(draft).length && !confirm("Replace your draft with the settings used for this experiment?"))) return
     report("")
     edit(structuredClone(run.draft))
     suggestEdit(false)
@@ -172,23 +172,22 @@ export default function App() {
         <p>{presets[run.draft.origin]?.name ?? "Custom"} {changes(run.draft).length?"· Modified":""}</p>
         </div>
         <div className={single?"runInfo":undefined}>
-        <details><summary>{single?"Scenario and settings":"Executed settings and replay identity"}</summary>
+        <details><summary>{single?"Scenario and settings":"Executed settings and reproduction details"}</summary><div className="annotation">
           <Settings draft={run.draft}/>
-          <details><summary>Reproduction details</summary>
+          <h3>Reproduction details</h3>
           <p>Experiment <code>{id}</code></p>
           {result && <p>Stream key v{result.metadata.streamKeyVersion} · Uniform v{result.metadata.uniformVersion} · Indices start at 0</p>}
           {run.draft.blocks.map(b=><p key={b.id}>{b.name} · <code>{b.id}</code> · {b.hypotheses.map(h=>h.id).join(", ")}</p>)}
-          </details>
-        </details>
+        </div></details>
         {(!single || (!active && !result?.details && !result?.incomplete)) && <p role="status"><strong>{active?(paused?"Execution paused":"Computing…"):result?"Finished":progress.status==="failed"?"Experiment stopped":"Cancelled"}</strong>{(!result || progress.failed>0) && <> · {progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</>}</p>}
-        {(result || (single && active)) && progress.failed===0 && <details><summary>{single?"Work details":"Completed work"}{!single && <> · {fmt(progress.generated)} observations and {fmt(progress.operations)} operations</>}</summary>
+        {(result || (single && active)) && progress.failed===0 && <details><summary>{single?"Work details":"Completed work"}{!single && <> · {fmt(progress.generated)} observations and {fmt(progress.operations)} operations</>}</summary><div className="annotation">
           {!active && <p>{progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</p>}
-          <p>Planned {fmt(progress.totalObservations)} observations and {fmt(progress.totalOperations)} extractions across four campaigns per simulation.</p>
-        </details>}
+          <p>Planned {fmt(progress.totalObservations)} load grades and {fmt(progress.totalOperations)} extractions in total. Each simulation runs all four strategies.</p>
+        </div></details>}
         </div>
         {((!result && (!single || !active))||progress.failed>0) && <>
-          <progress aria-label="Resolved planned work" value={progress.work} max={progress.planned}/>
-          <p>Generated observations {fmt(progress.generated)} / {fmt(progress.totalObservations)} · Completed operations {fmt(progress.operations)} / {fmt(progress.totalOperations)} · Abandoned units {fmt(progress.abandoned)} · Incomplete {progress.incomplete} · Unstarted {progress.notAttempted}</p>
+          <progress aria-label="Simulation progress including work skipped after failures" value={progress.work} max={progress.planned}/>
+          <p>Generated observations {fmt(progress.generated)} / {fmt(progress.totalObservations)} · Completed operations {fmt(progress.operations)} / {fmt(progress.totalOperations)} · Skipped calculations {fmt(progress.abandoned)} · Incomplete {progress.incomplete} · Unstarted {progress.notAttempted}</p>
         </>}
         {active && !single && <div className="row"><button onClick={()=>paused?pause(false):suspend()}>{paused?"Resume":"Pause execution"}</button>
           <button onClick={()=>{suspend();run.runner.cancel();update(run.runner.progress)}}>Cancel</button></div>}
@@ -200,11 +199,11 @@ export default function App() {
             cancel={()=>{suspend();run.runner.cancel();update(run.runner.progress)}}/>}
         {result?.summaries && progress.requested>1 && <Repeated result={result}/>}
         {!active && <section>
-          {suggest && <h3>What happens if the geology changes?</h3>}
+          {suggest && <h3>How would a different survey estimate affect the choices?</h3>}
           <div className="row">
             <button onClick={customize}>{suggest?"Customize this scenario":"Copy settings to draft"}</button>
             {suggest && <button onClick={()=>suggestEdit(false)}>Maybe later</button>}
-            <button onClick={()=>begin(run.draft,run.prediction,false,true)}>Rerun frozen settings</button>
+            <button onClick={()=>begin(run.draft,run.prediction,false,true)}>Rerun with the same settings</button>
             <button onClick={interpret}>Interpret</button>
           </div>
         </section>}

@@ -36,3 +36,7 @@ The preview uses a lightly textured paper ground, Georgia headings, system text,
 Keep one header across pages. At narrow widths the brand and menu control stay on one line. Predict, Configure and Interpret share a left edge. Preserve 44 px targets, a soft one-pixel field outline and keyboard focus on unframed controls. Use the same scrollbar colours in document and nested regions, respecting platform settings. A fixed-width operation field prevents playback controls changing position.
 
 Present the decision before terminology. Briefings use active reserves, estimates and budget. Edited assumptions switch to a neutral prompt with the original story available separately. Hidden means are accessible by deliberate inspection. Distinguish the chosen block from the one being inspected. Repeated comparisons show strategy means first, then paired differences and their uncertainties. Reflection is a prompt only.
+
+### Supplementary explanations
+
+Keep decision controls, units, validation errors, warnings and capacity visible. Group technical explanations by the decision they support. Native details and summary elements provide keyboard operation and expanded state. A shared inset under the heading uses a light warm wash, reduced padding on phones and a chevron that follows the open state. Keep disclosures independent and closed initially. If the belief plot cannot be resolved, surface the numerical fallback immediately. Use body type for the scenario question in Explore further.

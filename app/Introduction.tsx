@@ -22,7 +22,7 @@ export function Introduction({brief,showBrief,configure,start}:{
     <button className="link" onClick={()=>{setPredict(false);showBrief(false)}}>← Introduction</button>
     <h1 ref={title} tabIndex={-1}>{presets[brief].name}</h1>
     <Briefing draft={scenario} expanded/>
-    <details><summary>Reproduce this example</summary>One simulated run using random seed {scenario.seed}. Each strategy gets the same sequence of grades for each block.</details>
+    <details><summary>Reproduce this example</summary><div className="annotation">One simulated run using random seed {scenario.seed}. Each strategy gets the same sequence of grades for each block.</div></details>
     {predict ? <Predict draft={scenario} value={prediction} change={edit} start={start} guided/> :
       <div className="row">
         <button className="primary" onClick={()=>setPredict(true)}>Make a prediction</button>
@@ -34,13 +34,13 @@ export function Introduction({brief,showBrief,configure,start}:{
       <div>
         <h1>Beneath the Surface</h1>
         <p className="lead">An interactive exploration of Bayesian decision-making under geological uncertainty</p>
-        <p>Explore how Bayesian learning and Thompson sampling guide sequential mining decisions when the true ore grades are unknown.</p>
-        <p>Simulate extractions, watch beliefs change and compare four strategies by the mineral they collect and the opportunities they miss.</p>
+        <p>Where should you dig next? A survey suggests which area of the mine holds more valuable mineral per tonne. Each area is called a block. You only learn what a load contains after you take it.</p>
+        <p>With only so many loads to take, when is it worth trying another block? Compare four strategies and see how each new measurement changes the estimates.</p>
         <div className="row">
           <button className="primary" onClick={()=>showBrief(true)}>Quick start →</button>
           <button onClick={configure}>Configure experiment</button>
         </div>
-        <p className="note">Preview the simulated scenario and predict before you run.</p>
+        <p className="note">Explore a simulated mine and make an optional prediction.</p>
       </div>
       <figure>
         <div className="cutaway">
@@ -53,18 +53,18 @@ export function Introduction({brief,showBrief,configure,start}:{
     </div>
     <section className="primer">
       <h2>What can one extraction tell you?</h2>
-      <p><strong>Grade</strong> measures grams of mineral per tonne of rock (g/t).
-        An extraction of {scenario.tonnes} tonnes at {a.mean} g/t contains <strong>{Number(scenario.tonnes)*Number(a.mean)} grams</strong>.
-        That tells you about this batch. The block’s average is still uncertain.</p>
-      <p>Bayesian learning combines a starting belief with each observation.
-        You can <em>exploit</em> the best estimate so far or <em>explore</em> another block to learn more.</p>
+      <p><strong>Grade</strong> is the concentration of a valuable mineral or element in rock. Here we express it in grams per tonne (g/t).
+        A {scenario.tonnes}-tonne load at {a.mean} g/t contains <strong>{Number(scenario.tonnes)*Number(a.mean)} grams</strong> of mineral.
+        The simulation counts the mineral in the rock. It does not model how much processing would recover.</p>
+      <p>Loads from the same block can differ. <strong>Bayesian learning</strong> uses each measured grade to update what you believe about the block’s unknown average.
+        Do you <em>exploit</em> the most promising block or <em>explore</em> another one?</p>
     </section>
     <h2>Four ways to choose</h2>
     <div className="approaches">
-      <div><h3>Random</h3>Give every block with enough ore an equal chance, regardless of earlier grades.</div>
-      <div><h3>Greedy</h3>Always choose the block with the highest current estimate of average grade.</div>
-      <div><h3>Standard TS</h3>Thompson sampling draws one possible average from each block’s belief and picks the highest draw.</div>
-      <div><h3>Hierarchical TS</h3>First sample how reliable each survey might be. Then draw a possible average and compare as in Standard TS.</div>
+      <div><h3>Random</h3>Give each block with enough rock for a full load an equal chance.</div>
+      <div><h3>Greedy</h3>Among blocks with enough rock, choose the one with the highest estimated average grade.</div>
+      <div><h3>Standard TS</h3>Thompson sampling (TS) draws a possible average grade for each available block and picks the highest draw.</div>
+      <div><h3>Hierarchical TS</h3>For each available block, first sample how reliable its survey estimate might be. Then draw and compare possible averages as in Standard TS.</div>
     </div>
   </>
 }
