@@ -63,7 +63,7 @@ main.edition:has(.runHead):has(.stages) {padding-top:0}
 .edition nav.stages {margin-bottom:14px}
 .runHead,.runInfo,.transport,.controls,.switches,.blockTitle,.totals,.observation {display:flex;align-items:center;flex-wrap:wrap}
 .runHead,.runInfo {justify-content:space-between;gap:0 16px}
-.runHead h1 {font-size:34px;margin:0}
+.runHead h1 {margin:0}
 .runHead p,.runInfo p {margin:0}
 .runInfo,.replay {font-size:16px}
 .runInfo {color:var(--muted)}
@@ -142,7 +142,6 @@ main.edition:has(.runHead):has(.stages) {padding-top:0}
   .plots.paired {grid-template-columns:repeat(2,minmax(0,1fr))}
   .transport {gap:0 12px}
   .runHead p {margin-top:4px}
-  .runHead h1 {font-size:28px}
   .decision {padding:0 0 8px}
   .decision h2 {font-size:23px}
   .runInfo {gap:0 10px}
@@ -190,7 +189,9 @@ html {scrollbar-gutter:stable}
 .edition .follow {display:flex;align-items:center;min-height:44px;font-size:16px;cursor:pointer;width:fit-content}
 .follow input {flex:none;accent-color:var(--ochre)}
 .edition .narrowRule {display:block}
-.edition .briefing {max-width:82ch}
+/* Bound long text at the section level, so help, figures and prose share the available measure. */
+main.edition {--text-limit:1100px}
+.edition .briefing,.edition p {max-width:var(--text-limit)}
 .briefing p {margin:8px 0}
 .edition .briefing .lead {margin-top:20px}
 .edition .panel {background:#fffcf48c;border:0;padding:14px}
@@ -199,8 +200,13 @@ html {scrollbar-gutter:stable}
 .edition section:not(.primer) {padding:18px 0 6px;margin-top:20px}
 .results section h2 {margin-bottom:16px}
 .results blockquote {margin:10px 0;font:italic 21px Georgia,serif;white-space:pre-line}
-.manual {display:grid;grid-template-columns:300px minmax(0,810px);gap:clamp(26px,5vw,90px);justify-content:center}
-.manual aside {position:sticky;top:16px;max-height:94vh;overflow:auto;padding:4px 12px 12px 5px}
+.manual {display:grid;grid-template-columns:clamp(300px,32%,440px) minmax(0,1fr);gap:clamp(26px,5vw,90px)}
+.manual aside {position:sticky;top:16px;max-height:94vh;overflow:auto;padding:4px 12px 12px 0}
+.manual>div {min-width:0;max-width:90ch;container-type:inline-size}
+@media (forced-colors:none) {
+  .manual aside,.replay .tracks {scrollbar-width:thin;scrollbar-color:#947b60 transparent}
+  :is(.manual aside,.replay .tracks):is(:hover,:focus-within) {scrollbar-color:var(--ochre) transparent}
+}
 .manual nav {display:block}
 .manual nav>div {display:grid;grid-template-columns:1fr auto;align-items:center;position:relative;border-bottom:1px solid var(--line)}
 .manual nav button {padding:7px 4px;font:600 16px/1.32 system-ui,sans-serif;text-align:left}
@@ -247,7 +253,7 @@ html {scrollbar-gutter:stable}
 }
 
 .manual .excerpt {overflow:auto}
-.manual .excerpt img {max-width:none}
+.manual .excerpt img {width:100%;min-width:704px;max-width:none}
 .manual .excerpt:focus-visible {outline-offset:0}
 .compare h3 {margin-top:24px}
 .edition .controls button:focus-visible {z-index:1}
@@ -257,16 +263,22 @@ html {scrollbar-gutter:stable}
   .compare .scroll tr th:first-child {position:sticky;left:0;z-index:1;max-width:120px;background:#f8f0e3}
   .compare .scroll thead th:first-child {z-index:2}
   .compare th,.compare td,.results th,.results td {padding:6px;min-width:90px}
+}
+@container (width < 704px) {
   .manual .excerpt::before {content:"Scroll sideways for the full example";display:block;font-size:16px;color:var(--muted)}
 }
 
 .prediction,.results {margin-inline:0}
+article.reading {max-width:960px}
+article.results {max-width:var(--text-limit)}
+/* Keep formulas and prose on the same edges regardless of their font metrics. */
+article.reading p {max-width:none}
 .prediction .fields {max-width:810px}
 .edition .runHead {min-height:40px}
 
 .ready {color:#304d37;font-weight:600}
 .needsInput {color:#7a3022;font-weight:600}
-.capacity p {margin:6px 0;max-width:90ch}
+.capacity p {margin:6px 0}
 
 /* The native summary owns focus and its open state. Only the supplementary
    body is inset, so expanding a note never moves its heading sideways. */
@@ -302,7 +314,8 @@ html {scrollbar-gutter:stable}
 .edition .annotation h3 {margin:16px 0 8px}
 .edition .annotation p+p {margin-top:10px}
 .edition .annotation .lead {font:inherit;color:inherit}
-.edition .annotation p {max-width:74ch}
+.edition .annotation:not(:has(.scroll)) {max-width:var(--text-limit)}
+.edition .annotation p {max-width:none}
 .edition .annotation .scroll {min-width:0}
 .edition .byline span {white-space:nowrap}
 .edition .byline span::before {content:"· "}

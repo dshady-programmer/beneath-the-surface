@@ -1,3 +1,4 @@
+import { rewards, RewardExplanation } from "./Rewards.tsx"
 import { useState } from "react"
 import { compareStrategies } from "./simulation/experiments.ts"
 import type { ExperimentResult, ScalarSummary } from "./simulation/experiments.ts"
@@ -11,7 +12,8 @@ import { names, fmt, grams } from "./labels.ts"
 import { Table, Plot } from "./Figures.tsx"
 import type { Run } from "./scenarios.ts"
 
-const metrics={realizedReward:"Realized reward",expectedAllocationReward:"Expected allocation reward",pseudoRegret:"Pseudo-regret"}
+const metrics={realizedReward:"Realized reward",expectedAllocationReward:"Expected reward",pseudoRegret:"Pseudo-regret"}
+const metricLabels={...metrics,realizedReward:rewards.realizedReward,expectedAllocationReward:rewards.expectedAllocationReward}
 function stats(s:ScalarSummary|null,grade=false) { return [grade?fmt(s?.mean):grams(s?.mean),fmt(s?.sampleSD),fmt(s?.estimatedSE)] }
 
 export function Diagnostics({items}:{items:readonly Diagnostic[]}) {
@@ -41,21 +43,22 @@ export function Repeated({result}:{result:ExperimentResult}) {
   const lines=STRATEGIES.map((id,style)=>({name:names[id],style,values:summaries[id].meanPrefixes.map(p=>p[metric])}))
   if(metric==="expectedAllocationReward") {
     const oracle=createOracle(config,truth)
-    lines.push({name:"Oracle expected",style:4,values:xs.map(t=>oracle.optimalPrefix(t).oracleExpectedReward)})
+    lines.push({name:rewards.oracle,style:4,values:xs.map(t=>oracle.optimalPrefix(t).oracleExpectedReward)})
   }
   const headers=["Strategy","Mean","Sample SD","Estimated SE","n"]
   function swap() { setReference(candidate);setCandidate(reference) }
   return <>
     <h2>Paired simulations</h2>
-    <p>Each block offers the same sequence of grades to all four strategies. Their choices determine which grades they see. Every point on the chart averages the same successful runs.</p>
+    <p>Each block offers the same sequence of grades to all four strategies. Their choices determine which grades they see. Each line averages cumulative grams across all blocks over the same successful runs.</p>
     <div className="switches">{(Object.keys(metrics) as (keyof typeof metrics)[]).map(k=>
-      <button aria-pressed={k===metric} key={k} onClick={()=>pick(k)}>{metrics[k]} (g)</button>)}</div>
+      <button aria-pressed={k===metric} key={k} onClick={()=>pick(k)}>{metricLabels[k]}</button>)}</div>
     <p>{metric==="realizedReward"?"Realized reward adds up the mineral contained in the rock taken, before any processing. For each operation, multiply tonnes extracted by measured grade.":
-      metric==="expectedAllocationReward"?"Expected allocation reward uses each block’s true average grade for the tonnes taken there. The oracle shows the best expected total possible under the same limits.":
+      metric==="expectedAllocationReward"?"Expected reward uses each block’s true average grade for the tonnes taken there. Oracle reward (O) shows the best expected total possible under the same limits.":
       "Pseudo-regret measures expected grams forgone compared with the best plan that knows the true average grades. Smaller values mean the choices came closer to that plan."}</p>
     <Table label={metrics[metric]+" in grams"} heads={headers} rows={STRATEGIES.map(id=>[names[id],...stats(summaries[id][metric]),summaries[id].count])}/>
     <Uncertainty count={result.replications.length}/>
     <Plot title={"Mean "+metrics[metric].toLowerCase()+" (g)"} xs={xs} series={lines}/>
+    <RewardExplanation/>
     <details><summary>Allocation by block · mean operations and tonnes</summary><div className="annotation">
       <Table label="Mean allocation" heads={["Strategy","Block","Operations","Tonnes"]}
         rows={STRATEGIES.flatMap(id=>summaries[id].allocations.map((a,i)=>[names[id],config.blocks[i].name,fmt(a.meanOperations),fmt(a.meanTonnes)]))}/>
@@ -122,14 +125,13 @@ export function Interpret({run,repeat,customize}:{run:Run,repeat:()=>void,custom
     </section>
     {summary && result ? <>
       <section><h2>Strategy performance</h2>
-        <p>Realized reward counts grams of mineral in the rock before processing. Pseudo-regret measures expected grams forgone. Lower regret is better.</p>
-        <Table label="Observed outcomes" heads={repeated?["Strategy","Mean reward (g)","Mean pseudo-regret (g)","SD of "+metrics[metric].toLowerCase()+" (g)","SE of mean (g)","Runs"]:["Strategy","Realized reward (g)","Pseudo-regret (g)"]}
+        <p>Each strategy’s totals include all blocks.{repeated && " Entries summarize the same successful simulations."} Realized reward measures contained mineral. Lower pseudo-regret means fewer expected grams forgone.</p>
+        <Table label="Observed outcomes" heads={repeated?["Strategy","Mean realized reward (R), g","Mean pseudo-regret (g)","SD of "+metrics[metric].toLowerCase()+" (g)","SE of mean (g)","Runs"]:["Strategy",rewards.realizedReward+", g","Pseudo-regret (g)"]}
           rows={STRATEGIES.map(k=>[names[k],grams(summary[k].realizedReward.mean),grams(summary[k].pseudoRegret.mean),
             ...(repeated?[fmt(summary[k][metric].sampleSD),fmt(summary[k][metric].estimatedSE),count]:[])])}/>
-        <details><summary>How reward and pseudo-regret differ</summary><div className="annotation">
-          <p>Reward uses the grade observed at each extraction. To assess the choices, multiply tonnes from each block by its true average grade instead. Pseudo-regret compares this expected total with the best possible expected total under the same limits.</p>
+        <RewardExplanation>
           <p>Reward and regret are shown to two decimals. Rankings use unrounded values.{repeated && " SD and SE refer to "+metrics[metric].toLowerCase()+"."}</p>
-        </div></details>
+        </RewardExplanation>
       </section>
       <section><h2>What do the results tell us?</h2>
         <p>{leaders.map(k=>names[k]).join(", ")} {leaders.length>1?"shared":"recorded"} the {lower?"lowest":"highest"} {repeated?"mean ":""}{metrics[metric].toLowerCase()} here at {grams(best)} g.</p>
@@ -175,7 +177,7 @@ function Comparison({result,candidate,reference}:{result:ExperimentResult,candid
     <h3>Performance comparison</h3>
     <p>Means across {count} successful {count===1?"pair":"pairs"}. Positive improvement favours {names[candidate]}.</p>
     <Table label="Performance comparison" heads={["Metric",...title,"Improvement"]} rows={[
-      ...fields.map((key,i)=>[metrics[key]+" (g)",grams(a[key].mean),grams(b[key].mean),signed(differences[i].mean)]),
+      ...fields.map((key,i)=>[metricLabels[key]+", g",grams(a[key].mean),grams(b[key].mean),signed(differences[i].mean)]),
       ["Estimation RMSE (g/t)",fmt(a.rmse?.mean),fmt(b.rmse?.mean),a.rmse&&b.rmse?fmt(a.rmse.mean-b.rmse.mean):"Unavailable"]
     ]}/>
     <h3>Operations and tonnes by block</h3>
@@ -191,7 +193,7 @@ function Comparison({result,candidate,reference}:{result:ExperimentResult,candid
     })}/>
     <h3>Statistical comparison</h3><p>Each pair compares the two strategies in the same run. Paired SE estimates uncertainty in their mean difference.</p>
     <Table label="Paired differences" heads={["Improvement (g)","Mean","SD of differences","Paired SE"]}
-      rows={differences.map((d,i)=>[i===2?"Regret reduction":metrics[fields[i]],signed(d.mean),fmt(d.sampleSD),fmt(d.estimatedSE)])}/>
+      rows={differences.map((d,i)=>[i===2?"Regret reduction":metricLabels[fields[i]],signed(d.mean),fmt(d.sampleSD),fmt(d.estimatedSE)])}/>
     <h3>What changed between the strategies?</h3>
     <p>{names[candidate]} {reward.mean===0?"matched the average realized reward of": "averaged "+(Math.abs(reward.mean)<.005?"less than 0.005":grams(Math.abs(reward.mean)))+" g "+(reward.mean>0?"more":"less")+" in realized reward per simulation than"} {names[reference]}.
       {reward.estimatedSE===null?" One pair cannot tell us how variable that difference is.":" The paired standard error of this difference was "+fmt(reward.estimatedSE)+" g."}</p>

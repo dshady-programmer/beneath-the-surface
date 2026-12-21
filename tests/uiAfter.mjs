@@ -322,6 +322,10 @@ await test("Prediction via Configure, confidence, evidence, reveal continuity an
   await has("60% confidence")
   assert.equal(await page.locator("textarea").count(),0)
   assert.equal((await cells("Observed outcomes"))[0].length,3)
+  await expand("How are these rewards calculated?")
+  await has("500 − 300 = 200 g")
+  await shot("interpret-rewards")
+  await expand("How are these rewards calculated?")
   const old=obs.dialogs||0
   await nav("Execute")
   assert.equal(await cursor(),100)
@@ -417,8 +421,24 @@ await test("Playback, all four campaigns against separate engine replay",async()
       await shot("single")
       await click("Outcomes")
       await expand("View numerical table")
-      assert.equal((await cells("Cumulative outcomes (g)")).length,3)
+      const selected=STRATEGIES.at(-1)
+      const rows=await cells("Cumulative rewards (g)")
+      assert.equal(rows.length,3)
+      for(const [i,step] of ref.details[selected].transitions.slice(0,t).entries()){
+        assert.deepEqual(rows[i+1].slice(1),[step.state.cumulativeReward,step.evaluation.expectedAllocationReward,step.evaluation.oracleExpectedReward].map(v=>fmt(v)))
+      }
+      await has("R and M track "+names[selected])
+      for(const label of ["Realized reward (R)","Expected reward (M)","Oracle reward (O)"])await has(label)
       await expand("View numerical table")
+      await expand("How are these rewards calculated?")
+      await has("500 − 300 = 200 g")
+      for(const width of [390,1440]){
+        await page.setViewportSize({width,height:960})
+        await wait(250)
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth))
+        await page.locator(".evidence").screenshot({path:join(out,"after-rewards-"+width+".png")})
+      }
+      await expand("How are these rewards calculated?")
       await click("Regret")
       await has("expected grams forgone")
       await click("RMSE")
@@ -529,7 +549,7 @@ await test("Autoplay at 1x, 2x, 4x, pause, seeking, navigation, identity and res
 
 await test("Repeated statistics, same-seed replay, changes in seed and count",async()=>{
   await configure()
-  const labels=["Realized reward","Expected allocation reward","Pseudo-regret"]
+  const labels=["Realized reward","Expected reward","Pseudo-regret"]
   const metrics=["realizedReward","expectedAllocationReward","pseudoRegret"]
   const stats=(s,grade=false)=>[grade?fmt(s.mean):grams(s.mean),fmt(s.sampleSD),fmt(s.estimatedSE),String(s.count)]
   obs.repeated=[]
@@ -553,10 +573,10 @@ await test("Repeated statistics, same-seed replay, changes in seed and count",as
     }
     if(seed===314) assert.notDeepEqual(await read(),first)
     for(const [j,label] of labels.entries()){
-      await click(label+" (g)")
+      await click(["Realized reward (R)","Expected reward (M)","Pseudo-regret"][j])
       await page.mouse.move(1,1)
       assert.deepEqual(await cells(label+" in grams"),STRATEGIES.map(k=>[names[k],...stats(ref.summaries[k][metrics[j]])]))
-      if(j===1) await has("Oracle expected")
+      if(j===1) await has("Oracle reward (O)")
       if(s===9 && seed===42 && j===1)await shot("repeated")
     }
     await expand("Allocation by block")
@@ -594,9 +614,16 @@ await test("Repeated statistics, same-seed replay, changes in seed and count",as
 await test("Guide links, investigations, exercises, keyboard menu",async()=>{
   await open()
   await nav("Guide")
+  await page.setViewportSize({width:1920,height:1080})
+  await shot("guide-wide",false)
+  const aside=page.locator(".manual aside")
+  assert.equal((await aside.boundingBox()).x,(await page.locator("main").boundingBox()).x)
+  assert.ok((await aside.boundingBox()).width>350)
+  assert.equal(await aside.evaluate(e=>getComputedStyle(e).scrollbarWidth),"thin")
+  await page.setViewportSize({width:1440,height:960})
   await shot("guide",false)
-  await page.locator("aside summary").first().click()
-  await page.locator("aside").getByText("Your first experiment").click()
+  await page.locator("aside summary").first().press("Enter")
+  await page.locator("aside").getByText("Your first experiment").press("Enter")
   assert.equal(await page.evaluate(()=>document.activeElement.id),"topic0-0")
   assert.equal(await page.locator("article.manual section").count(),12)
   assert.ok(await page.locator("article.manual img").evaluateAll(imgs=>imgs.length===2&&imgs.every(i=>i.complete && i.naturalWidth>0)))
@@ -661,7 +688,7 @@ await test("Computed styles, focus and active states",async()=>{
   await field("settings.replications").fill("3")
   await click("Run experiment →")
   await has("Paired simulations")
-  await states("repeated",button("Realized reward (g)"),true)
+  await states("repeated",button("Realized reward (R)"),true)
 })
 await test("Desktop, tablet, narrow reflow, mobile and reduced motion",async()=>{
   await page.emulateMedia({reducedMotion:"reduce"})
@@ -796,6 +823,21 @@ await test("Narrow keyboard journey and confirmation safeguards",async()=>{
   await nav("Configure")
   assert.equal(await field("settings.seed").inputValue(),"314")
 })
+await test("Rock remaining scrolls with the Guide scrollbar",async()=>{
+  await configure()
+  for(let i=2;i<7;i++)await click("+ Add block")
+  await click("Run experiment →")
+  await paused()
+  const tracks=page.locator(".replay .tracks")
+  for(const width of [1440,390]){
+    await page.setViewportSize({width,height:900})
+    assert.equal(await tracks.evaluate(e=>getComputedStyle(e).scrollbarWidth),"thin")
+    await tracks.locator("button").first().focus()
+    await tracks.locator("button").last().focus()
+    assert.ok(await tracks.evaluate(e=>e.scrollTop>0))
+    await tracks.screenshot({path:join(out,"after-rock-"+width+".png")})
+  }
+})
 await test("Large configuration, long names, limits",async()=>{
   await configure()
   await field("config.blocks[0].name").fill("LongUnbrokenBlockName".repeat(9))
@@ -857,6 +899,86 @@ await test("Numerical failure and recorded prefix limits",async()=>{
   await page.getByRole("button",{name:/Show more failures/}).click()
   assert.equal(await page.locator("main section details:visible").count(),15)
   await shot("many-failures")
+})
+await test("Reading widths, Execute heading, settings and resumed results",async()=>{
+  const heading=()=>page.locator("main h1:visible").first().evaluate(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).fontWeight])
+  const edges=e=>[e.getBoundingClientRect().left,e.getBoundingClientRect().right]
+  for(const width of [1920,390]){
+    await page.setViewportSize({width,height:width===390?844:1080})
+    await configure()
+    const standard=await heading()
+    await quick()
+    assert.deepEqual(await heading(),standard)
+    await shot("execute-title-"+width,false)
+    await expand("Scenario and settings")
+    await has("Reliability hypotheses")
+    assert.match((await cells("Scenario inputs"))[0].at(-1),/weight .+, variance /)
+    assert.ok(!(await text()).includes(await id()))
+    await expand("Advanced reproduction details")
+    await has("Stream key")
+    assert.ok((await text()).includes(await id()))
+    await click("Last")
+    await click("Interpret results →")
+    const main=await page.locator("main").boundingBox()
+    const results=await page.locator(".results").boundingBox()
+    assert.equal(results.x,main.x)
+    assert.deepEqual(await page.locator(".results section p").first().evaluate(edges),await page.locator(".results").evaluate(edges))
+    if(width>1000)assert.ok(results.width>850 && results.width<main.width)
+    await shot("results-width-"+width,false)
+    for(const name of ["About","Mathematics"]){
+      await nav(name)
+      const article=page.locator("article.reading")
+      const box=await article.boundingBox()
+      assert.ok(Math.abs(box.x-main.x-(main.width-box.width)/2)<1)
+      if(width>1000)assert.ok(box.width>850 && box.width<main.width)
+      if(name==="Mathematics"){
+        const prose=await article.locator("p").first().evaluate(edges)
+        const formulas=article.locator(".formula")
+        assert.equal(await formulas.count(),6)
+        for(const formula of await formulas.all())assert.deepEqual(await formula.evaluate(edges),prose)
+      }
+      assert.equal((await shot(name+"-width-"+width,false)).overflow,0)
+    }
+    await nav("Guide")
+    for(const [i,fig] of (await page.locator(".manual figure").all()).entries()){
+      const prose=await fig.evaluate(e=>[e.previousElementSibling.getBoundingClientRect().left,e.previousElementSibling.getBoundingClientRect().right])
+      for(const selector of ["figcaption",".excerpt"])assert.deepEqual(await fig.locator(selector).evaluate(edges),prose)
+      if(width>1000)assert.deepEqual(await fig.locator("img").evaluate(edges),prose)
+      await fig.screenshot({path:join(out,"after-guide-figure-"+i+"-"+width+".png")})
+    }
+  }
+  await page.setViewportSize({width:1440,height:960})
+  await configure()
+  await field("settings.replications").fill("100")
+  await click("Run experiment →")
+  await page.waitForFunction(()=>/[1-9]\d* of 100 simulations completed/.test(document.body.innerText))
+  await has("Computing")
+  assert.ok(await page.locator("progress").isVisible())
+  await shot("running-count",false)
+  await click("Pause execution")
+  await has("Execution paused")
+  const count=()=>page.locator("main [role=status]:visible").first().innerText()
+  const frozen=await count()
+  assert.match(frozen,/[1-9]\d* of 100 simulations completed/)
+  await wait(250)
+  assert.equal(await count(),frozen)
+  await click("Resume")
+  await has("Paired simulations")
+  await expand("Executed settings")
+  await has("Reliability hypotheses")
+  assert.ok(!(await text()).includes(await id()))
+  const summaries=async()=>{
+    const tables=[]
+    for(const [label,table] of [["Realized reward (R)","Realized reward"],["Expected reward (M)","Expected reward"],["Pseudo-regret","Pseudo-regret"]]){
+      await click(label)
+      tables.push(await cells(table+" in grams"))
+    }
+    return tables
+  }
+  const resumed=await summaries()
+  await click("Rerun with the same settings")
+  await has("Paired simulations")
+  assert.deepEqual(await summaries(),resumed)
 })
 await test("Active computation pause, navigation, cancellation and runtime timing",async()=>{
   await configure()

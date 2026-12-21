@@ -42,11 +42,11 @@ export function Guide({configure,open,math}:{configure:()=>void,open:(index:numb
       ["Check the numbers",<p>Use View numerical table for plotted samples. On narrow screens, focus the table and scroll sideways. A very narrow peak can exceed the chart’s resolution. Check the mean and variance in the table or switch to one block.</p>]
     ]},
     {title:"Interpreting results and performance metrics",topics:[
-      ["Follow mineral and opportunity cost",<p>In Outcomes compare the measured total with what the same tonnes would contain at each block’s true average grade. The oracle uses those averages to choose the best available rock at each step. Regret compares expected amounts. An unusually high grade can put the measured total above the oracle’s expectation.</p>],
+      ["Follow mineral and opportunity cost",<p>Open Outcomes to compare totals across all blocks. Realized reward (R) uses measured grades. Expected reward (M) evaluates those same choices using true block averages. Oracle reward (O) shows the highest expected total under the same limits. Expand “How are these rewards calculated?” for a worked example.</p>],
       ["Compare learning and reward",<p>Select RMSE to see how far the estimated grades are from the true block averages. Large errors count more because they are squared. In Interpret, check whether the strategy with the smallest error also chose rock containing the most mineral.</p>]
     ]},
     {title:"Running repeated simulations",topics:[
-      ["Test consistency",<p>In Configure, raise Simulations above one. Keep the random seed to reproduce the same experiment. Watch progress in Execute. Pause and resume as needed. Cancel stops the calculation without a final comparison. Read the successful count before comparing averages. Open How to read SD and SE to distinguish variation across runs from uncertainty in the average.</p>],
+      ["Test consistency",<p>In Configure, raise Simulations above one. Keep the random seed to reproduce the same experiment. In Execute, the bar tracks computational work. The count shows successfully completed simulations. Use Pause execution and Resume to continue the same experiment. Cancel stops the calculation without a final comparison. Read the successful count before comparing averages. Open How to read SD and SE to distinguish variation across runs from uncertainty in the average.</p>],
       ["Compare strategies in pairs",<p>In Compare two strategies choose Reference and Candidate. Both strategies face the same sequence of grades for each block in each run. Positive improvement favours the candidate. The paired standard error estimates how much the average improvement would vary across fresh batches of runs. It cannot predict which strategy will lead in the next run.</p>]
     ]},
     {title:"Guided investigations",topics:[...investigations.map((story,i)=>[story.question,
@@ -56,7 +56,7 @@ export function Guide({configure,open,math}:{configure:()=>void,open:(index:numb
     ]},
     {title:"Troubleshooting",topics:[
       ["Run is unavailable",<p>Choose Review first error in Configure. Follow the highlighted field, including errors on another block. Complete missing entries, check the variance bounds and make the weights sum to one. A warning allows a run. An error requires a correction.</p>],
-      ["Missing results or failed simulations",<p>In Execute open Failure diagnostics. Check for extremely large grades, very small variances or a large gap between the survey estimate and the true average. Keep the settings for reproduction. A failed comparison excludes all four strategies for that run. Remaining results may be biased. With no successful runs there is no ranking.</p>],
+      ["Missing results or failed simulations",<p>In Execute open Failure diagnostics. Check for extremely large grades, very small variances or a large gap between the survey estimate and the true average. Open Advanced reproduction details for identifiers and random stream versions. A failed comparison excludes all four strategies for that run. Remaining results may be biased. With no successful runs there is no ranking.</p>],
       ["Playback ended early",<p>Check whether any block can support another operation. For a failed single run, the common timeline stops at the last shared valid step. Enable individual inspection to see how far each strategy got.</p>]
     ]},
     {title:"Glossary",topics:[

@@ -12,10 +12,10 @@ export function Settings({draft}:{draft:Draft}) {
   const {prepared}=inspect(draft)
   return <><p>{presets[draft.origin]?.name ?? "Custom"} · {draft.budget} operations · {draft.tonnes} t each · Seed <code>{draft.seed}</code> · {draft.replications} {numeric(draft.replications)===1?"simulation":"simulations"} · {draft.matched?"Normal spread matched to the mixture":"Normal spread entered separately"}</p>
     {prepared.valid && <p>Observed grades vary around the true mean, which is hidden from all four strategies. The survey mean is the starting estimate. Variances are in (g/t)².</p>}
-    {prepared.valid && <Table label="Scenario inputs" heads={["Block","True mean (g/t)","Survey mean (g/t)","Normal prior variance","Observation variance","Maximum operations","Hypotheses (weight × variance)"]}
+    {prepared.valid && <Table label="Scenario inputs" heads={["Block","True mean (g/t)","Survey mean (g/t)","Normal prior variance","Observation variance","Maximum operations","Reliability hypotheses"]}
       rows={prepared.config.blocks.map(b=>[b.name,fmt(prepared.truth.trueMeanByBlock[b.id]),fmt(b.priorMeanGradeBelief.mean),
         fmt(b.priorMeanGradeBelief.variance),fmt(b.observationVariance),b.extractionCapacity,
-        b.hypotheses.map(h=>h.name+" "+fmt(h.weight)+" × "+fmt(h.variance)).join(", ")])}/>}</>
+        b.hypotheses.map(h=>h.name+" (weight "+fmt(h.weight)+", variance "+fmt(h.variance)+")").join(", ")])}/>}</>
 }
 
 // Keep the validator’s bounds, field targets and original diagnostic data intact.

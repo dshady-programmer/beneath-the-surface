@@ -9,6 +9,7 @@ import type { StrategyId, MixtureBelief } from "./simulation/types.ts"
 import { historyLimits, playback } from "./timing.ts"
 import { moments, Plot, Table } from "./Figures.tsx"
 import { densityGrid } from "./densityGrid.ts"
+import { rewards, RewardExplanation } from "./Rewards.tsx"
 import { names, fmt, rules, weight } from "./labels.ts"
 
 // Round only the overview. Technical tables retain the original display
@@ -52,10 +53,10 @@ function progression(detail:Detail,t:number,result:ExperimentResult,view:string)
   }
   return view==="Regret" ? <Plot title="Allocation pseudo-regret (g)" xs={xs}
     series={[{name:"G · expected grams forgone",values:[0,...points.map(p=>p.evaluation.pseudoRegret)],style:1}]}/> :
-    <Plot title="Cumulative outcomes (g)" xs={xs} series={[
-      {name:"R · contained mineral",values:[0,...points.map(p=>p.state.cumulativeReward)],style:3},
-      {name:"M · expected for these choices",values:[0,...points.map(p=>p.evaluation.expectedAllocationReward)],style:2},
-      {name:"O · best expected (oracle)",values:[0,...points.map(p=>p.evaluation.oracleExpectedReward)],style:4},
+    <Plot title="Cumulative rewards (g)" xs={xs} series={[
+      {name:rewards.realizedReward,values:[0,...points.map(p=>p.state.cumulativeReward)],style:3},
+      {name:rewards.expectedAllocationReward,values:[0,...points.map(p=>p.evaluation.expectedAllocationReward)],style:2},
+      {name:rewards.oracle,values:[0,...points.map(p=>p.evaluation.oracleExpectedReward)],style:4},
     ]}/>
 }
 
@@ -142,9 +143,9 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
   const rmse=detail?estimationError(current?.state??detail.initialState,truth):null
   const chosen=config.blocks.find(b=>b.id===selected)
   const metrics:[string,number|null,string][]=[
-    ["Realized",state.cumulativeReward,"g"],
-    ["Expected",current?.evaluation.expectedAllocationReward??0,"g"],
-    ["Oracle",current?.evaluation.oracleExpectedReward??0,"g"],
+    [rewards.realizedReward,state.cumulativeReward,"g"],
+    [rewards.expectedAllocationReward,current?.evaluation.expectedAllocationReward??0,"g"],
+    [rewards.oracle,current?.evaluation.oracleExpectedReward??0,"g"],
     ["Pseudo-regret",current?.evaluation.pseudoRegret??0,"g"],
     ["RMSE",rmse,"g/t"]
   ]
@@ -297,7 +298,8 @@ export function Playback({result,snapshot,visible,interpret,reveal,preparationPa
         </>:<>
           {detail && result && progression(detail,t,result,view)}
           <p>{view==="RMSE"?"Root mean square error (RMSE) measures how far estimates are from the true block averages. It gives more weight to large errors. Each block counts equally, even if untouched. A smaller error need not yield more mineral.":
-            view==="Regret"?"Pseudo-regret is the gap in expected grams between the best possible plan and these choices at the same operation count. The gap can shrink if the strategy takes richer rock later.":"Realized reward counts mineral in the rock before processing. Expected reward uses the true average grades for the same choices. The oracle chooses the best available blocks using those averages. An unusually high grade can lift the realized total above this benchmark."}</p>
+            view==="Regret"?"Pseudo-regret is the gap in expected grams between the best possible plan and these choices at the same operation count. The gap can shrink if the strategy takes richer rock later.":<>Cumulative grams across all blocks through operation {t}. R and M track {names[id]}’s choices. O shows the best expected total over the same number of operations. Inspecting a block leaves these totals unchanged.</>}</p>
+          {view!=="RMSE" && <RewardExplanation/>}
         </>}
       </div>
     </div>

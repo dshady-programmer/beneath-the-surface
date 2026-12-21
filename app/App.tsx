@@ -172,14 +172,15 @@ export default function App() {
         <p>{presets[run.draft.origin]?.name ?? "Custom"} {changes(run.draft).length?"· Modified":""}</p>
         </div>
         <div className={single?"runInfo":undefined}>
-        <details><summary>{single?"Scenario and settings":"Executed settings and reproduction details"}</summary><div className="annotation">
+        <details><summary>{single?"Scenario and settings":"Executed settings"}</summary><div className="annotation">
           <Settings draft={run.draft}/>
-          <h3>Reproduction details</h3>
+        </div></details>
+        <details><summary>Advanced reproduction details</summary><div className="annotation">
           <p>Experiment <code>{id}</code></p>
           {result && <p>Stream key v{result.metadata.streamKeyVersion} · Uniform v{result.metadata.uniformVersion} · Indices start at 0</p>}
           {run.draft.blocks.map(b=><p key={b.id}>{b.name} · <code>{b.id}</code> · {b.hypotheses.map(h=>h.id).join(", ")}</p>)}
         </div></details>
-        {(!single || (!active && !result?.details && !result?.incomplete)) && <p role="status"><strong>{active?(paused?"Execution paused":"Computing…"):result?"Finished":progress.status==="failed"?"Experiment stopped":"Cancelled"}</strong>{(!result || progress.failed>0) && <> · {progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</>}</p>}
+        {(!single || (!active && !result?.details && !result?.incomplete)) && <p role="status"><strong>{active?(paused?"Execution paused":"Computing…"):result?"Finished":progress.status==="failed"?"Experiment stopped":"Cancelled"}</strong>{active && !single ? <> · {progress.successful} of {progress.requested} simulations completed{progress.failed>0 && <> · {progress.failed} failed</>}</> : (!result || progress.failed>0) && <> · {progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</>}</p>}
         {(result || (single && active)) && progress.failed===0 && <details><summary>{single?"Work details":"Completed work"}{!single && <> · {fmt(progress.generated)} observations and {fmt(progress.operations)} operations</>}</summary><div className="annotation">
           {!active && <p>{progress.requested} requested · {progress.attempted} attempted · {progress.successful} successful · {progress.failed} failed</p>}
           <p>Planned {fmt(progress.totalObservations)} grade observations and {fmt(progress.totalOperations)} extractions in total. Each simulation runs all four strategies.</p>
