@@ -29,7 +29,8 @@ export function Guide({configure,open,math}:{configure:()=>void,open:(index:numb
     ]},
     {title:"Running a simulation",topics:[
       ["Start and pause",<p>Set Simulations to 1 and choose Run experiment. At operation zero, no rock has been taken. The curves show the starting beliefs about the blocks’ average grades. The app computes four histories in short background steps, then plays the recorded choices. Pause holds your place. With reduced motion, press Play to begin.</p>],
-      ["Return or restart",<p>Leaving Execute pauses playback. Resume with Play. First returns to operation zero. Rerun with the same settings repeats the calculation with the same seed and replaces the previous result after confirmation.</p>]
+      ["Return or restart",<p>Leaving Execute pauses playback. Resume with Play. First returns to operation zero. Rerun with the same settings preserves the seed, block order and internal block identifiers, reproducing the results. The new run replaces the old one after confirmation.</p>],
+      ["Rebuild a scenario",<p>Presets keep their block identifiers. Blocks you add receive new ones, which affect their simulated grades. If you rebuild a custom scenario after reloading, matching the visible settings and seed may therefore give different results.</p>]
     ]},
     {title:"Reading the simulation workspace",topics:[
       ["Control the timeline",<><p>Choose a strategy below the timeline. Use 1× for one operation per second, 2× or 4× to move faster. Drag the slider or press the arrow keys for a particular operation. The moving indicator shows elapsed time. The number shows the last complete operation.</p><figure><div className="excerpt" tabIndex={0} role="region" aria-label="Recorded controls example"><img src={timeline} alt="Playback at operation one, with controls to pause, step through recorded operations and change speed."/></div><figcaption>From left to right, jump to the start, step back, play or pause, step forward and jump to the end. The dot shows position.</figcaption></figure></>],
@@ -46,7 +47,7 @@ export function Guide({configure,open,math}:{configure:()=>void,open:(index:numb
       ["Compare learning and reward",<p>Select RMSE to see how far the estimated grades are from the true block averages. Large errors count more because they are squared. In Interpret, check whether the strategy with the smallest error also chose rock containing the most mineral.</p>]
     ]},
     {title:"Running repeated simulations",topics:[
-      ["Test consistency",<p>In Configure, raise Simulations above one. Keep the random seed to reproduce the same experiment. In Execute, the bar tracks computational work. The count shows successfully completed simulations. Use Pause execution and Resume to continue the same experiment. Cancel stops the calculation without a final comparison. Read the successful count before comparing averages. Open How to read SD and SE to distinguish variation across runs from uncertainty in the average.</p>],
+      ["Test consistency",<p>In Configure, raise Simulations above one. If only the count changes, the earlier simulations are reproduced before additional ones are generated. In Execute, the bar tracks computational work. The count shows successfully completed simulations. Use Pause execution and Resume to continue the same experiment. Cancel stops the calculation without a final comparison. Read the successful count before comparing averages. Open How to read SD and SE to distinguish variation across runs from uncertainty in the average.</p>],
       ["Compare strategies in pairs",<p>In Compare two strategies choose Reference and Candidate. Both strategies face the same sequence of grades for each block in each run. Positive improvement favours the candidate. The paired standard error estimates how much the average improvement would vary across fresh batches of runs. It cannot predict which strategy will lead in the next run.</p>]
     ]},
     {title:"Guided investigations",topics:[...investigations.map((story,i)=>[story.question,
@@ -56,7 +57,7 @@ export function Guide({configure,open,math}:{configure:()=>void,open:(index:numb
     ]},
     {title:"Troubleshooting",topics:[
       ["Run is unavailable",<p>Choose Review first error in Configure. Follow the highlighted field, including errors on another block. Complete missing entries, check the variance bounds and make the weights sum to one. A warning allows a run. An error requires a correction.</p>],
-      ["Missing results or failed simulations",<p>In Execute open Failure diagnostics. Check for extremely large grades, very small variances or a large gap between the survey estimate and the true average. Open Advanced reproduction details for identifiers and random stream versions. A failed comparison excludes all four strategies for that run. Remaining results may be biased. With no successful runs there is no ranking.</p>],
+      ["Missing results or failed simulations",<p>In Execute open Failure diagnostics. Check for extremely large grades, very small variances or a large gap between the survey estimate and the true average. A failed comparison excludes all four strategies for that run. Remaining results may be biased. With no successful runs there is no ranking.</p>],
       ["Playback ended early",<p>Check whether any block can support another operation. For a failed single run, the common timeline stops at the last shared valid step. Enable individual inspection to see how far each strategy got.</p>]
     ]},
     {title:"Glossary",topics:[

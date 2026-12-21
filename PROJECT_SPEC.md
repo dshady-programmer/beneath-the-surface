@@ -164,3 +164,9 @@ How could positive-support likelihoods and structural zeros represent ore and ba
 Revisit these questions at project end under **Future Research Directions** in README. Obtain Peter's approved writing samples and review the outline and wording with him first.
 
 How does operation-level grade variance depend on extraction tonnage, sample support, mineral occurrence and spatial covariance? Each operation currently provides one aggregate mean grade in g/t. Its conditional variance in (g/t)² is configured separately from tonnage to allow controlled comparisons. Arbitrary subdivisions of a load cannot create independent evidence. Explore count models such as Poisson, continuous positive models such as Gamma, structural zeros and spatial dependence where field evidence warrants them. See MATHEMATICS.md for the covariance formula.
+
+### Reproducing custom scenarios
+
+Execute and Interpret reuse the executed draft on repeat, including block IDs and order. In this version, observation and strategy streams use the tuple [stream key version 1, master seed, zero-based replication index, purpose, block ID or strategy ID]. Uniform conversion is version 2. Exact replay requires the same sampling algorithms, parameter values and ordering, including hypothesis order. Display names, hypothesis IDs and the fresh experiment UUID do not seed draws. The UUID links records and diagnostics. Technical metadata remains internal. Presets retain stable IDs, but rebuilding added blocks after reload assigns new IDs.
+
+A future configuration export and import could preserve the ordered configuration, hidden simulation parameters, block IDs, seed, replication count and algorithm versions. Validate imported settings and check version compatibility before claiming exact replay. This is outside the current submission.

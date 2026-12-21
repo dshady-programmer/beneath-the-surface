@@ -89,7 +89,8 @@ async function test(title,fn){
   }
 }
 const cells=async name=>{const rows=page.getByRole("table",{name,exact:true}).locator("tbody tr");await rows.first().waitFor({state:"attached"});return rows.evaluateAll(rs=>rs.map(r=>Array.from(r.cells,c=>c.innerText)))}
-const id=async()=>page.locator("main details p").filter({hasText:/^Experiment /}).locator("code").first().textContent()
+// Navigation already records the active run identity without exposing it as interface copy.
+const id=async()=>page.evaluate(()=>history.state.experiment)
 const cursor=()=>page.getByRole("slider",{name:"Recorded operation"}).inputValue().then(Number)
 async function sample(label,loc,state) {
   const s=await loc.evaluate(el=>{
@@ -547,6 +548,33 @@ await test("Autoplay at 1x, 2x, 4x, pause, seeking, navigation, identity and res
   await click("Pause playback")
 })
 
+await test("Reproduce added blocks from Execute and Interpret",async()=>{
+  await configure()
+  await expand("Random seed and reproducibility")
+  await has("identical visible settings and seed")
+  await click("+ Add block")
+  await click("Run experiment →")
+  let previous
+  for(const action of ["Rerun with the same settings","Repeat with the same settings",null]){
+    await paused()
+    const current=await id()
+    assert.ok(current && current!==previous)
+    previous=current
+    await expand("Scenario and settings")
+    await has("Seed 42")
+    assert.equal((await cells("Scenario inputs")).length,3)
+    assert.equal(await page.getByText("Advanced reproduction details").count(),0)
+    assert.ok(!(await text()).includes(current))
+    await click("Last")
+    await click("Interpret results →")
+    const totals=await cells("Observed outcomes")
+    if(action==="Rerun with the same settings"){
+      obs.customTotals=totals
+      await nav("Execute")
+    }else assert.deepEqual(totals,obs.customTotals)
+    if(action)await click(action)
+  }
+})
 await test("Repeated statistics, same-seed replay, changes in seed and count",async()=>{
   await configure()
   const labels=["Realized reward","Expected reward","Pseudo-regret"]
@@ -914,9 +942,7 @@ await test("Reading widths, Execute heading, settings and resumed results",async
     await has("Reliability hypotheses")
     assert.match((await cells("Scenario inputs"))[0].at(-1),/weight .+, variance /)
     assert.ok(!(await text()).includes(await id()))
-    await expand("Advanced reproduction details")
-    await has("Stream key")
-    assert.ok((await text()).includes(await id()))
+    assert.equal(await page.getByText("Advanced reproduction details").count(),0)
     await click("Last")
     await click("Interpret results →")
     const main=await page.locator("main").boundingBox()

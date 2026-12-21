@@ -106,7 +106,7 @@ try {
     if(!before) {
       const final=page.locator(".results section:last-child")
       assert.equal(await final.locator("h2").innerText(),"Explore further")
-      assert.match(await final.innerText(),/same settings and seed reproduce.*Change the random seed.*More simulations/s)
+      assert.match(await final.innerText(),/Repeating here preserves the seed.*Change the random seed.*More simulations/s)
     }
     if(!before){
       const prompt=page.locator(".results section:last-child p").first()

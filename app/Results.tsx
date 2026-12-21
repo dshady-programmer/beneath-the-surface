@@ -120,7 +120,7 @@ export function Interpret({run,repeat,customize}:{run:Run,repeat:()=>void,custom
       <p>{story.question}</p>
       {!choice && <p className="note">You ran this experiment without a prediction.</p>}
       <Conditions draft={draft}/>
-      <details><summary>Reproduce the experiment</summary><div className="annotation">Random seed {draft.seed}. Requested simulations {draft.replications}. The single bell curve (Normal model) used {draft.matched?"the mixture’s starting variance":"the separately entered variance"}. Open Execute for the full settings.</div></details>
+      <details><summary>Reproduce the experiment</summary><div className="annotation">Random seed {draft.seed}. Requested simulations {draft.replications}. The single bell curve (Normal model) used {draft.matched?"the mixture’s starting variance":"the separately entered variance"}. Open Execute for the full settings. Rebuilding a custom scenario after reloading may assign new identifiers to added blocks and change the results, even with the same visible settings and seed.</div></details>
       {summary && result && <p>{result.failures.length?result.disclosure:repeated?"All "+count+" simulations were completed successfully.":"The simulation was completed successfully."}</p>}
     </section>
     {summary && result ? <>
@@ -149,7 +149,7 @@ export function Interpret({run,repeat,customize}:{run:Run,repeat:()=>void,custom
       <section><h2>Explore further</h2><p>{story.reflection}</p>
         <div className="row"><button onClick={repeat}>Repeat with the same settings</button>
           <button className="primary" onClick={customize}>Customize this scenario</button></div>
-        <p>The same settings and seed reproduce this experiment. Change the random seed to try a new sequence of grades. More simulations help estimate average performance more reliably and show how much results vary across runs.</p>
+        <p>Repeating here preserves the seed, settings and internal block identifiers, so you get the same results. Change the random seed to try a new sequence of grades. More simulations help estimate average performance more reliably and show how much results vary across runs.</p>
       </section>
     </>:<section><h2>Comparison unavailable</h2><p>The strategies cannot be assessed without a complete set of results. Return to Execute to check whether the experiment was cancelled or a calculation failed.</p>
       <button onClick={customize}>Customize this scenario</button></section>}

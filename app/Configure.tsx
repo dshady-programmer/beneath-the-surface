@@ -117,8 +117,9 @@ export function Configure({draft,edit,predict,start}:Props) {
       <p>The budget limits how many operations each strategy can complete. Use whole tonnes, up to 100,000 per operation and 1,000,000 per block. Taking more tonnes per operation uses up reserves faster.</p>
       <p>Divide each block’s available tonnes by the tonnes per operation and round down. This gives the maximum operations that block supports before applying the budget. Leftovers from different blocks cannot be combined. Each strategy starts with its own copy of the same reserves.</p>
     </div></details>
-    <details><summary>Random seed and reproducibility</summary><div className="annotation"><p>A random seed allows you to reproduce an experiment. Keeping the same seed and configuration produces the same simulation results. Change the seed to explore a different realization of the same scenario.</p>
-      <p>Use a whole number from 0 to 4,294,967,295. To compare one change, keep the same blocks in the same order. Recreating a block can change the random draws even if you reuse its name.</p></div></details>
+    <details><summary>Random seed and reproducibility</summary><div className="annotation"><p>The seed and each block’s internal identifier determine which random draws generate its grades. Use a whole number from 0 to 4,294,967,295. Change it to try a different sequence.</p>
+      <p>For an exact repeat, choose <strong>Rerun with the same settings</strong> in Execute. This keeps the seed, all settings, and the internal identifiers and order of the blocks.</p>
+      <p>After reloading, manually rebuilding a custom scenario can give added blocks new identifiers. Results may differ even with identical visible settings and seed.</p></div></details>
     </div>
     <label className="follow"><input type="checkbox" checked={draft.matched} onChange={e=>edit({...draft,matched:e.target.checked})}/>Match the Normal model’s starting mean and variance to the mixture</label>
     <details><summary>How the two starting beliefs compare</summary><div className="annotation">

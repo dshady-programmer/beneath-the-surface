@@ -59,7 +59,7 @@ TS means Thompson sampling. Exact maximum ties use uniform selection. A sampled 
 
 ## Execution and playback
 
-In Execute, open **Scenario and settings** for a single simulation or **Executed settings** for a repeated experiment. The parameter table names the weight and variance separately for each hypothesis. **Advanced reproduction details** lists experiment and block identifiers, hypothesis IDs and, after completion, random stream versions.
+In Execute, open **Scenario and settings** for a single simulation or **Executed settings** for a repeated experiment. The parameter table names the weight and variance separately for each hypothesis. The seed is included in the settings summary. To repeat a custom run, use the rerun button before reloading. Manually adding blocks again assigns fresh identifiers, so matching the visible parameters and seed alone may yield different results.
 
 For repeated simulations the bar tracks work, including skipped calculations after failures. The completed count includes successful simulations only. Attempted counts simulations that started. **Pause execution** preserves completed results, partial work and random streams. **Resume** continues the same experiment. Cancel stops without a final statistical estimate. Abandoned planned units after numerical failure are shown separately.
 
